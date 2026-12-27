@@ -26,3 +26,8 @@ This app will have many of the features that are seen in the famous Islamic Find
 - Allowing the user to set a different Athan recitation for each prayer time.
 - Notifications instead of the app opening at prayer times.
 - The option to silence certain Athans and have them display a notification or display nothing.
+
+## The purpose of building this app:
+
+The purpose of building this app is to learn how to use artificial intelligence effectively when developing applications. The AI tool that will be used to make this application is ChatGPT and the goal is to see how I can prompt AI to write the appropriate code. I will use my personal experience in React to develop the UI while using ChatGPT to write most of the code.
+
