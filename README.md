@@ -26,6 +26,7 @@ This app will have many of the features that are seen in the famous Islamic Find
 - Allowing the user to set a different Athan recitation for each prayer time.
 - Notifications instead of the app opening at prayer times.
 - The option to silence certain Athans and have them display a notification or display nothing.
+- Display info for Qyyaam (last third of the night).
 
 ## The purpose of building this app:
 
