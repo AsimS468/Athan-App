@@ -1,7 +1,28 @@
-# Tauri + React
+# Athan App
 
-This template should help get you started developing with Tauri and React in Vite.
+This is an application that utilizes Tauri + React to display the Islamic prayer times and other relevant information.
 
-## Recommended IDE Setup
+## What will it do?
 
-- [VS Code](https://code.visualstudio.com/) + [Tauri](https://marketplace.visualstudio.com/items?itemName=tauri-apps.tauri-vscode) + [rust-analyzer](https://marketplace.visualstudio.com/items?itemName=rust-lang.rust-analyzer)
+This app will have many of the features that are seen in the famous Islamic Finder App but with a modern UI and features. 
+
+### The features in Islamic Finder that I will bring to this app:
+- Athan playing at its appropriate time.
+- Display the prayer times with consideration to daylight savings.
+- Getting location and time data from the computer.
+- Providing different calculation methods including an option to use a custom setting.
+- Using a different Athan for Fajr. 
+- Providing Qiblah direction based on location data.
+- Setting the appropriate juristic method for Asr prater (Standard or Hanafi).
+- Providing different Athan recitations for the user to select between.
+- Including a message that displays the next prayer and how much time until the next prayer.
+- Creating a dock icon that displays the next prayer and how much time until it.
+- Athan pause/play button.
+- Dua after Athan
+- Universal volume slider for the Athan.
+
+### The new features I will bring that are not in Islamic Finder:
+- Allowing the user to import custom Athan recitations.
+- Allowing the user to set a different Athan recitation for each prayer time.
+- Notifications instead of the app opening at prayer times.
+- The option to silence certain Athans and have them display a notification or display nothing.
