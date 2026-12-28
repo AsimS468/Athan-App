@@ -11,17 +11,17 @@
   },
   "app": {
     "windows": [
-    {
-        "title": "Athan",
-        "width": 900,
-        "height": 600,
-        "resizable": false,
-        "maximizable": false,
-        "minimizable": true,
-        "fullscreen": false,
-        "center": true
-    }
-],
+        {
+            "title": "Athan",
+            "width": 750,
+            "height": 500,
+            "resizable": false,
+            "maximizable": false,
+            "minimizable": true,
+            "fullscreen": false,
+            "center": true
+        }
+    ],
     "security": {
       "csp": null
     }
