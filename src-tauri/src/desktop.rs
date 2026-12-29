@@ -20,7 +20,7 @@ pub fn setup(app: &App) -> tauri::Result<()> {
     let menu = Menu::with_items(app, &[&open, &exit])?;
 
     let mut tray = TrayIconBuilder::with_id("athan-tray")
-        .tooltip("Athan")
+        .tooltip("Athan - Loading prayer times...")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
@@ -45,6 +45,8 @@ pub fn setup(app: &App) -> tauri::Result<()> {
     let tray = tray.build(app)?;
     // Keep a handle for the lifetime of the application.
     app.manage(tray);
+    app.manage(crate::tray_countdown::TraySchedule::default());
+    crate::tray_countdown::start(app.handle().clone());
     Ok(())
 }
 

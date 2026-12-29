@@ -828,6 +828,17 @@ function App() {
       audioSource.current = "";
     };
   }, []);
+  // Send the schedule to Rust once on launch and whenever the time zone changes.
+  // Rust keeps the tray countdown running without depending on browser timers.
+  useEffect(() => {
+    invoke("set_tray_schedule", {
+      timezone: settings.timezone,
+      prayers: PRAYERS.map(({ name, time }) => ({ name, time })),
+    }).catch((error) => {
+      console.error("Could not update tray schedule:", error);
+    });
+  }, [settings.timezone]);
+
   const secondsNow = previewClock(now, settings.timezone);
   const secondsFor = (p) => {
     const [h, m] = p.time.split(":").map(Number);
