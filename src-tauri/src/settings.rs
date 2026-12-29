@@ -16,7 +16,8 @@ struct VolumeSettings {
 
 // Effects: resolves the per-user settings file, independent of the installation folder.
 fn volume_path(app: &AppHandle) -> Result<PathBuf, String> {
-    Ok(app.path().app_config_dir().map_err(|e| e.to_string())?.join("volume.json"))
+    let root = app.path().app_config_dir().map_err(|e| e.to_string())?;
+    Ok(if cfg!(debug_assertions) { root.join("dev").join("volume.json") } else { root.join("volume.json") })
 }
 
 // Requires: the settings lock is held; volume is between 0 and 100.

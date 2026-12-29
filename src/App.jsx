@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import "./App.css";
+import Onboarding from "./onboarding/Onboarding.jsx";
 import appIcon from "./assets/athan-icon.png";
 
 // Optional Vite extension. A missing dev directory produces an empty glob.
@@ -291,6 +292,8 @@ const DEFAULTS = {
   dua: true,
   bismillah: true,
   autoStart: false,
+  notificationsEnabled: true,
+  useDeviceTimezone: false,
   tray: true,
   miniWindow: false,
   hour24: false,
@@ -691,7 +694,16 @@ function encodeFileName(name) {
 }
 
 function MainApp() {
-  const [savedSettings, setSettings] = useState(loadSettings);
+  const [savedSettings, setSettings] = useState(() => {
+    const saved = loadSettings();
+    if (saved.useDeviceTimezone) saved.timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || saved.timezone;
+    return saved;
+  });
+  useEffect(() => {
+    let alive = true;
+    invoke("launch_on_startup_status").then(enabled=>{if(alive)setSettings(old=>({...old,autoStart:enabled}));}).catch(e=>console.error("Startup status:",e));
+    return ()=>{alive=false;};
+  },[]);
   const dev = useDev(savedSettings);
   const settings = dev.context ? { ...savedSettings, ...dev.context.location } : savedSettings;
   const [page, setPage] = useState("home");
@@ -859,6 +871,7 @@ function MainApp() {
       defaultFajrRecording: savedSettings.defaultFajrRecording,
       dua: savedSettings.dua,
       bismillah: savedSettings.bismillah,
+      notificationsEnabled: savedSettings.notificationsEnabled,
     };
     alertQueue.current = alertQueue.current.then(async () => {
       try { await invoke("set_alert_preferences", { preferences }); }
@@ -867,7 +880,7 @@ function MainApp() {
   }, [savedSettings.city, savedSettings.country, savedSettings.latitude,
       savedSettings.longitude, savedSettings.timezone, savedSettings.modes,
       savedSettings.reciters, savedSettings.defaultRecording, savedSettings.defaultFajrRecording,
-      savedSettings.dua, savedSettings.bismillah, volumeReady]);
+      savedSettings.dua, savedSettings.bismillah, savedSettings.notificationsEnabled, volumeReady]);
 
   const secondsNow = previewClock(now, settings.timezone);
   const secondsFor = (p) => {
@@ -1335,7 +1348,7 @@ function MainApp() {
                   <Field label="IANA time zone">
                     <input
                       value={savedSettings.timezone}
-                      onChange={(e) => update("timezone", e.target.value)}
+                      onChange={(e) => setSettings(old=>({...old,timezone:e.target.value,useDeviceTimezone:false}))}
                       placeholder="America/Toronto"
                     />
                   </Field>
@@ -1343,10 +1356,7 @@ function MainApp() {
                 <button
                   className="secondary-button"
                   onClick={() => {
-                    update(
-                      "timezone",
-                      Intl.DateTimeFormat().resolvedOptions().timeZone,
-                    );
+                    setSettings(old=>({...old,timezone:Intl.DateTimeFormat().resolvedOptions().timeZone,useDeviceTimezone:true}));
                     setNotice("Computer time zone saved.");
                   }}
                 >
@@ -1562,6 +1572,9 @@ function MainApp() {
             {page === "notifications" && (
               <section className="panel settings-panel">
                 <h2>Prayer alerts</h2>
+                <SettingRow title="Windows notifications" description="Allow Windows prayer notifications. Audio remains independent.">
+                  <Toggle label="Windows notifications" checked={settings.notificationsEnabled} onChange={v=>update("notificationsEnabled",v)}/>
+                </SettingRow>
                 <p className="muted">
                   Choose audio and notification, notification only, or silent for all seven events. Sunrise and Qiyaam are reminders, not additional obligatory prayers. For Sunrise and Qiyaam, speaker mode plays the built-in triple beep. Notification-only uses the Windows notification sound.
                 </p>
@@ -1647,7 +1660,7 @@ function MainApp() {
                   {
                     key: "autoStart",
                     title: "Launch on startup",
-                    desc: "Startup preference only; automatic launch is not implemented yet.",
+                    desc: "Start Athan when you sign in to Windows.",
                   },
                   {
                     key: "miniWindow",
@@ -1659,7 +1672,13 @@ function MainApp() {
                     <Toggle
                       label={s.title}
                       checked={settings[s.key]}
-                      onChange={(v) => update(s.key, v)}
+                      onChange={async (v) => {
+                        if (s.key === "autoStart") {
+                          try { await invoke("set_launch_on_startup", { enabled: v }); }
+                          catch (e) { setNotice(`Could not change startup: ${e}`); return; }
+                        }
+                        update(s.key, v);
+                      }}
                     />
                   </SettingRow>
                 ))}
@@ -1733,10 +1752,23 @@ function MainApp() {
     </div>
   );
 }
+function SetupGate() {
+  const [ready,setReady] = useState(null);
+  const [error,setError] = useState("");
+  useEffect(()=>{
+    let active=true;
+    invoke("setup_completed").then(done=>{if(active){if(!done)localStorage.removeItem("athan-ui-settings-v1");setReady(done);}}).catch(e=>{if(active)setError(String(e));});
+    return ()=>{active=false;};
+  },[]);
+  if(error)return <div className="setup-loading"><p>Could not load setup state: {error}</p><button className="setup-secondary" onClick={()=>window.location.reload()}>Retry</button></div>;
+  if(ready===null)return <div className="setup-loading">Loading Athan…</div>;
+  if(!ready)return <Onboarding defaults={DEFAULTS} methods={METHODS} icon={appIcon} onComplete={()=>setReady(true)}/>;
+  return <MainApp/>;
+}
 export default function App() {
   if (devExtension?.isDevWindow()) {
     const DevWindow = devExtension.DevWindow;
     return <DevWindow />;
   }
-  return <MainApp />;
+  return <SetupGate />;
 }

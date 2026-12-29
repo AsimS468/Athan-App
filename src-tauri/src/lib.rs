@@ -8,6 +8,7 @@ mod tray_countdown;
 mod runtime;
 mod player;
 mod scheduler;
+mod onboarding;
 #[cfg(athan_dev)]
 mod dev;
 
@@ -24,9 +25,13 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_autostart::Builder::new().app_name(if cfg!(debug_assertions) { "Athan-dev" } else { "Athan" }).build())
         .setup(|app| {
             #[cfg(athan_dev)]
-            dev::setup(app.handle());
+            {
+                dev::reset::apply_pending(app.handle()).map_err(std::io::Error::other)?;
+                dev::setup(app.handle());
+            }
             desktop::setup(app)?;
             player::start(app.handle());
             scheduler::start(app.handle());
@@ -42,8 +47,10 @@ pub fn run() {
         greet, audio::list_recordings, audio::import_athan, audio::read_recording,
         settings::get_volume, settings::set_volume, tray_countdown::set_tray_schedule,
         scheduler::set_alert_preferences, player::preview_recording,
+        onboarding::setup_completed, onboarding::finish_setup, onboarding::test_setup_notification,
+        onboarding::set_launch_on_startup, onboarding::launch_on_startup_status,
         player::toggle_playback, player::stop_playback, player::playback_status,
-        dev::dev_open, dev::dev_context, dev::dev_status, dev::dev_set, dev::dev_disable, dev::dev_jump,
+        dev::dev_open, dev::dev_context, dev::dev_status, dev::dev_set, dev::dev_disable, dev::dev_jump, dev::reset::dev_factory_reset,
     ]);
     #[cfg(not(athan_dev))]
     let builder = builder.invoke_handler(tauri::generate_handler![
@@ -55,6 +62,8 @@ pub fn run() {
             settings::set_volume,
             tray_countdown::set_tray_schedule,
         scheduler::set_alert_preferences, player::preview_recording,
+        onboarding::setup_completed, onboarding::finish_setup, onboarding::test_setup_notification,
+        onboarding::set_launch_on_startup, onboarding::launch_on_startup_status,
         player::toggle_playback, player::stop_playback, player::playback_status,
         ]);
     builder.run(tauri::generate_context!())

@@ -27,6 +27,8 @@ pub struct AlertPreferences {
     dua: bool,
     #[serde(default = "enabled_by_default")]
     bismillah: bool,
+    #[serde(default = "enabled_by_default")]
+    notifications_enabled: bool,
 }
 
 fn enabled_by_default() -> bool { true }
@@ -38,6 +40,7 @@ pub struct AlertState(Mutex<Option<AlertPreferences>>);
 // location into normal settings. React persists these preferences as before.
 #[tauri::command]
 pub fn set_alert_preferences(app: AppHandle, state: State<'_, AlertState>, preferences: AlertPreferences) -> Result<(), String> {
+    if !crate::onboarding::completed(&app)? { return Err("Complete first-launch setup first".into()); }
     preferences.location.timezone.parse::<Tz>().map_err(|_| "Invalid time zone for prayer alerts")?;
     if PRAYERS.iter().any(|p| !matches!(preferences.modes.get(&event_key(p)).map(String::as_str), Some("athan" | "notification" | "silent"))) {
         return Err("Invalid prayer alert mode".into());
@@ -112,7 +115,7 @@ fn prayer_message(prayer: &str, target: DateTime<Utc>, tz: Tz) -> String {
 // Effects: show the app's actual icon in the Windows toast content. Embed the
 // existing icon at build time and keep a stable PNG path for Notification Center.
 #[cfg(windows)]
-fn show_prayer_notification(app: &AppHandle, message: &str, with_athan: bool) -> Result<(), String> {
+pub(crate) fn show_prayer_notification(app: &AppHandle, message: &str, with_athan: bool) -> Result<(), String> {
     use tauri_winrt_notification::{IconCrop, Sound, Toast};
     const ICON: &[u8] = include_bytes!("../icons/128x128.png");
     let folder = app.path().app_cache_dir().map_err(|e| e.to_string())?;
@@ -135,7 +138,7 @@ fn show_prayer_notification(app: &AppHandle, message: &str, with_athan: bool) ->
 }
 
 #[cfg(not(windows))]
-fn show_prayer_notification(app: &AppHandle, message: &str, _with_athan: bool) -> Result<(), String> {
+pub(crate) fn show_prayer_notification(app: &AppHandle, message: &str, _with_athan: bool) -> Result<(), String> {
     app.notification().builder().title(message).show().map_err(|e| e.to_string())
 }
 
@@ -154,6 +157,7 @@ fn alert(app: &AppHandle, preferences: &AlertPreferences, prayer: &str, target: 
             }
         } else { eprintln!("No available recording for {prayer}"); }
     }
+    if !preferences.notifications_enabled { return; }
     let message = prayer_message(prayer, target, tz);
     // Keep native toast delivery from blocking the scheduling loop.
     let app = app.clone();

@@ -44,8 +44,9 @@ fn bundled_root(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 // Effects: returns a writable, per-user library for installed applications.
-fn custom_root(app: &AppHandle) -> Result<PathBuf, String> {
-    Ok(app.path().app_data_dir().map_err(error_message)?.join("sounds"))
+pub(crate) fn custom_root(app: &AppHandle) -> Result<PathBuf, String> {
+    let root = app.path().app_data_dir().map_err(error_message)?;
+    Ok(if cfg!(debug_assertions) { root.join("dev").join("sounds") } else { root.join("sounds") })
 }
 
 fn supported_audio(filename: &str) -> bool {

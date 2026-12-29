@@ -1,4 +1,5 @@
-//! Optional native developer extension. All test state is process-local.
+pub mod reset;
+// Optional native developer extension. All test state is process-local.
 use crate::runtime::{Context, Location};
 use chrono::{DateTime, Duration as ChronoDuration, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Utc};
 use chrono_tz::Tz;
