@@ -28,6 +28,7 @@ chrono-tz = "0.10"
 rodio = "=0.21.1"
 tauri-plugin-notification = "2"
 tempfile = "3"
+tauri-plugin-autostart = "=2.7.0"
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
