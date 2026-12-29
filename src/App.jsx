@@ -299,6 +299,7 @@ function loadSettings() {
     return {
       ...DEFAULTS,
       ...saved,
+      tray: true,
       // Upgrade the old empty defaults once, without replacing chosen recordings.
       audioDefaultsVersion: DEFAULTS.audioDefaultsVersion,
       defaultRecording:
@@ -707,6 +708,11 @@ function App() {
   const [playing, setPlaying] = useState(false);
   const [audioName, setAudioName] = useState("");
   const [notice, setNotice] = useState("");
+  const [volumeReady, setVolumeReady] = useState(false);
+  const [volumeSaveState, setVolumeSaveState] = useState("loading");
+  const initialVolume = useRef(settings.volume);
+  const volumeQueue = useRef(Promise.resolve());
+  const volumeRevision = useRef(0);
   const audio = useRef(null);
   const drawerRef = useRef(null);
   const audioUrl = useRef("");
@@ -727,6 +733,52 @@ function App() {
       /* Storage may be unavailable. */
     }
   }, [settings]);
+  // Rust's saved volume is authoritative. Only use localStorage to migrate
+  // the first time this version is launched.
+  useEffect(() => {
+    let active = true;
+    const oldVolume = initialVolume.current;
+    const previousVolume = Number.isInteger(oldVolume) && oldVolume >= 0 && oldVolume <= 100
+      ? oldVolume : null;
+    invoke("get_volume", { previousVolume })
+      .then((volume) => {
+        if (!active) return;
+        setSettings((prev) => ({ ...prev, volume }));
+        setVolumeSaveState("saved");
+      })
+      .catch((error) => {
+        if (!active) return;
+        setVolumeSaveState("error");
+        setNotice(`Could not load saved volume: ${error}`);
+      })
+      .finally(() => { if (active) setVolumeReady(true); });
+    return () => { active = false; };
+  }, []);
+
+  // Both sliders and mute share one ordered write queue. Keep the UI responsive
+  // while saving each requested value without allowing older writes to win.
+  function changeVolume(value) {
+    if (!volumeReady) return;
+    const volume = Math.max(0, Math.min(100, Math.round(value)));
+    if (!Number.isFinite(volume)) return;
+    setSettings((prev) => ({ ...prev, volume }));
+    setVolumeSaveState("saving");
+    const revision = ++volumeRevision.current;
+    volumeQueue.current = volumeQueue.current.then(async () => {
+      // Skip queued intermediate slider positions superseded by a newer one.
+      if (revision !== volumeRevision.current) return;
+      try {
+        await invoke("set_volume", { volume });
+        if (revision === volumeRevision.current) setVolumeSaveState("saved");
+      } catch (error) {
+        if (revision === volumeRevision.current) {
+          setVolumeSaveState("error");
+          setNotice(`Could not save volume: ${error}`);
+        }
+      }
+    });
+  }
+
   useEffect(() => {
     if (audio.current) audio.current.volume = settings.volume / 100;
   }, [settings.volume]);
@@ -1072,7 +1124,8 @@ function App() {
                 </button>
                 <button
                   className="round-button"
-                  onClick={() => update("volume", settings.volume ? 0 : 50)}
+                  disabled={!volumeReady}
+                  onClick={() => changeVolume(settings.volume ? 0 : 50)}
                   aria-label={settings.volume ? "Mute audio" : "Unmute audio"}
                 >
                   <Icon name={settings.volume ? "volume" : "mute"} size={20} />
@@ -1085,7 +1138,8 @@ function App() {
                   value={settings.volume}
                   aria-label="Athan volume"
                   style={{ "--range-fill": `${settings.volume}%` }}
-                  onChange={(e) => update("volume", Number(e.target.value))}
+                  disabled={!volumeReady}
+                  onChange={(e) => changeVolume(Number(e.target.value))}
                 />
                 <span className="volume-value">{settings.volume}%</span>
               </section>
@@ -1496,7 +1550,7 @@ function App() {
                 <h2>Playback</h2>
                 <SettingRow
                   title="Athan volume"
-                  description="Applies to all audio previews."
+                  description="Saved by Rust and restored on the next launch. Applies to audio previews."
                 >
                   <span className="gold-text">{settings.volume}%</span>
                 </SettingRow>
@@ -1507,8 +1561,15 @@ function App() {
                   min="0"
                   max="100"
                   value={settings.volume}
-                  onChange={(e) => update("volume", Number(e.target.value))}
+                  disabled={!volumeReady}
+                  onChange={(e) => changeVolume(Number(e.target.value))}
                 />
+                <p className="muted" role="status">
+                  {volumeSaveState === "loading" ? "Loading saved volume…" :
+                    volumeSaveState === "saving" ? "Saving volume…" :
+                    volumeSaveState === "error" ? "Volume is not saved to disk. Try changing it again." :
+                    "Volume saved to disk."}
+                </p>
                 <SettingRow
                   title="Dua after Athan"
                   description="Enable automatic dua playback when backend is added."
@@ -1557,21 +1618,22 @@ function App() {
             {page === "desktop" && (
               <section className="panel settings-panel">
                 <h2>Windows integration</h2>
+                <SettingRow
+                  title="Keep running in system tray"
+                  description="Closing the window hides Athan. Right-click its system tray icon and select Exit to quit."
+                >
+                  <span className="gold-text">Always on</span>
+                </SettingRow>
                 {[
                   {
                     key: "autoStart",
                     title: "Launch on startup",
-                    desc: "Open Athan when Windows starts.",
-                  },
-                  {
-                    key: "tray",
-                    title: "Keep running in system tray",
-                    desc: "Continue scheduling when the main window is closed.",
+                    desc: "Startup preference only; automatic launch is not implemented yet.",
                   },
                   {
                     key: "miniWindow",
                     title: "Show next-prayer mini window",
-                    desc: "A compact desktop display with the next prayer and countdown.",
+                    desc: "Preference only; the mini window is not implemented yet.",
                   },
                 ].map((s) => (
                   <SettingRow key={s.key} title={s.title} description={s.desc}>
