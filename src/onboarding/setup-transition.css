@@ -1,0 +1,187 @@
+/* Welcome, final greeting and one-time dashboard entrance.
+   Imported by Onboarding.jsx. No changes to the regular dashboard CSS. */
+.setup-shell.setup-splash-shell {
+    display: block;
+    height: 100dvh;
+    min-height: 0;
+}
+.setup-splash {
+    height: 100%;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 26px;
+    padding: 24px;
+    text-align: center;
+}
+.setup-splash h1 {
+    margin: 0;
+    color: #f1e9d6;
+    font-size: clamp(29px, 5.8vw, 48px);
+    font-weight: 400;
+    line-height: 1.16;
+    letter-spacing: .025em;
+}
+.setup-welcome h1 {
+    letter-spacing: .18em;
+    padding-left: .18em;
+}
+.setup-welcome .setup-welcome-button {
+    align-self: center;
+    padding: 10px 28px;
+}
+.setup-greeting h1 {
+    animation: athan-greeting 1800ms ease-in-out both;
+}
+@keyframes athan-greeting {
+    0% { opacity: 0; transform: scale(.96); }
+    22%, 70% { opacity: 1; transform: scale(1); }
+    100% { opacity: 0; transform: scale(1.07); }
+}
+
+/* All entrance rules require the transient class set by SetupGate.
+   Animations do not alter grid sizing or persist after their end. */
+.setup-home-entering .desktop-brand,
+.setup-home-entering .desktop-nav,
+.setup-home-entering .sidebar-art,
+.setup-home-entering .home-content .ornament-panel {
+    animation: athan-settle 650ms cubic-bezier(.18,.83,.26,1) both;
+    animation-delay: var(--entrance-delay, 0ms);
+    transform-origin: center;
+}
+.setup-home-entering .desktop-brand { --entrance-delay: 25ms; }
+.setup-home-entering .desktop-nav:nth-child(1) { --entrance-delay: 90ms; }
+.setup-home-entering .desktop-nav:nth-child(2) { --entrance-delay: 135ms; }
+.setup-home-entering .desktop-nav:nth-child(3) { --entrance-delay: 180ms; }
+.setup-home-entering .desktop-nav:nth-child(4) { --entrance-delay: 225ms; }
+.setup-home-entering .desktop-nav:nth-child(5) { --entrance-delay: 270ms; }
+.setup-home-entering .desktop-nav:nth-child(6) { --entrance-delay: 315ms; }
+.setup-home-entering .sidebar-art { --entrance-delay: 170ms; }
+.setup-home-entering .home-content .reference-hero { --entrance-delay: 65ms; }
+.setup-home-entering .home-content .reference-schedule { --entrance-delay: 145ms; }
+.setup-home-entering .home-content .reference-player { --entrance-delay: 220ms; }
+.setup-home-entering .home-content .reference-location { --entrance-delay: 295ms; }
+.setup-home-entering .home-content .reference-settings { --entrance-delay: 370ms; }
+
+/* The individual prayer rows and quick settings follow their panels. */
+.setup-home-entering .reference-row,
+.setup-home-entering .quick-field {
+    animation: athan-detail-settle 500ms cubic-bezier(.2,.8,.25,1) both;
+    animation-delay: var(--detail-delay, 270ms);
+}
+.setup-home-entering .reference-row:nth-child(1) { --detail-delay: 270ms; }
+.setup-home-entering .reference-row:nth-child(2) { --detail-delay: 315ms; }
+.setup-home-entering .reference-row:nth-child(3) { --detail-delay: 360ms; }
+.setup-home-entering .reference-row:nth-child(4) { --detail-delay: 405ms; }
+.setup-home-entering .reference-row:nth-child(5) { --detail-delay: 450ms; }
+.setup-home-entering .reference-row:nth-child(6) { --detail-delay: 495ms; }
+.setup-home-entering .reference-row:nth-child(7) { --detail-delay: 540ms; }
+.setup-home-entering .quick-field:nth-child(1) { --detail-delay: 440ms; }
+.setup-home-entering .quick-field:nth-child(2) { --detail-delay: 485ms; }
+.setup-home-entering .quick-field:nth-child(3) { --detail-delay: 530ms; }
+
+@keyframes athan-settle {
+    0% { opacity: 0; transform: translateY(-19px) scale(.88); }
+    72% { opacity: 1; transform: translateY(2px) scale(1.008); }
+    100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes athan-detail-settle {
+    from { opacity: 0; transform: translateY(-8px) scale(.97); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+    .setup-greeting h1,
+    .setup-home-entering .desktop-brand,
+    .setup-home-entering .desktop-nav,
+    .setup-home-entering .sidebar-art,
+    .setup-home-entering .home-content .ornament-panel,
+    .setup-home-entering .reference-row,
+    .setup-home-entering .quick-field {
+        animation: none;
+    }
+}
+
+/* First welcome: the background blooms in, then the title and button settle.
+   Only the initial visit uses this sequence; Back uses the step transition. */
+.setup-initial .setup-ambient {
+    animation: athan-setup-light-in 1050ms ease-out both;
+}
+.setup-initial .setup-welcome h1 {
+    animation: athan-welcome-title 850ms cubic-bezier(.18,.74,.22,1) 90ms both;
+}
+.setup-initial .setup-welcome-button {
+    animation: athan-welcome-button 500ms cubic-bezier(.18,.74,.22,1) 440ms both;
+}
+@keyframes athan-setup-light-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+@keyframes athan-welcome-title {
+    from { opacity: 0; transform: scale(.91) translateY(8px); }
+    to { opacity: 1; transform: scale(1) translateY(0); }
+}
+@keyframes athan-welcome-button {
+    from { opacity: 0; transform: translateY(12px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+/* Direction-aware page navigation. The animated background remains mounted,
+   so its orbs continue their existing animation without resetting. */
+.setup-motion-forward { --setup-out-x: -22px; --setup-in-x: 26px; }
+.setup-motion-back { --setup-out-x: 22px; --setup-in-x: -26px; }
+
+/* Normal steps keep the sidebar, progress bar, and navigation footer steady. */
+.setup-motion-out:not(.setup-motion-boundary) .setup-content,
+.setup-motion-out.setup-motion-boundary .setup-main,
+.setup-motion-out.setup-motion-boundary .setup-side,
+.setup-motion-out.setup-motion-boundary .setup-splash {
+    animation: athan-step-out 200ms cubic-bezier(.4,0,.65,1) both;
+    pointer-events: none;
+}
+.setup-motion-in:not(.setup-motion-boundary) .setup-content,
+.setup-motion-in.setup-motion-boundary .setup-main,
+.setup-motion-in.setup-motion-boundary .setup-side,
+.setup-motion-in.setup-motion-boundary .setup-splash {
+    animation: athan-step-in 420ms cubic-bezier(.16,1,.3,1) both;
+    pointer-events: none;
+}
+@keyframes athan-step-out {
+    from { opacity: 1; transform: translateX(0) scale(1); }
+    to { opacity: 0; transform: translateX(var(--setup-out-x)) scale(.985); }
+}
+@keyframes athan-step-in {
+    from { opacity: 0; transform: translateX(var(--setup-in-x)) scale(.985); }
+    to { opacity: 1; transform: translateX(0) scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+    .setup-initial .setup-ambient,
+    .setup-initial .setup-welcome h1,
+    .setup-initial .setup-welcome-button,
+    .setup-motion-out .setup-content,
+    .setup-motion-in .setup-content,
+    .setup-motion-out.setup-motion-boundary .setup-main,
+    .setup-motion-in.setup-motion-boundary .setup-main,
+    .setup-motion-out.setup-motion-boundary .setup-side,
+    .setup-motion-in.setup-motion-boundary .setup-side,
+    .setup-motion-out.setup-motion-boundary .setup-splash,
+    .setup-motion-in.setup-motion-boundary .setup-splash {
+        animation: none !important;
+    }
+    .setup-shell .setup-orb { animation: none; }
+    .setup-shell .setup-progress i { transition: none; }
+}
+
+/* Use the same Dubai typeface as the main application, including native
+   form controls which may otherwise use the WebView's default font. */
+.setup-shell,
+.setup-loading,
+.athan-app {
+    font-family: "Dubai", sans-serif;
+}
+.setup-shell :is(button, input, select, textarea, option),
+.setup-loading button,
+.athan-app :is(button, input, select, textarea, option) {
+    font-family: inherit;
+}

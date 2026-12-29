@@ -258,7 +258,6 @@ button {
   margin: 0 5px;
 }
 .panel {
-
   border-radius: 14px;
   background: var(--panel);
 }
@@ -1324,7 +1323,7 @@ body {
   position: relative;
   overflow: hidden;
   border-radius: clamp(12px, 1.8vw, 23px);
- 
+
   background: linear-gradient(130deg, #29271f, #1d1e19 70%);
 }
 .reference-hero {
@@ -1820,312 +1819,564 @@ body {
 
 /* Home layout only: keep the existing visual style and settings pages. */
 .athan-app:has(.home-content) {
-    grid-template-columns: 140px minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: 140px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
 }
 
 .athan-app > audio,
 .athan-app > input[hidden] {
-    display: none;
+  display: none;
 }
 
 .home-content {
-    min-width: 0;
-    min-height: 0;
-    padding: 12px;
-    overflow: hidden;
-    line-height: 1.35;
+  min-width: 0;
+  min-height: 0;
+  padding: 12px;
+  overflow: hidden;
+  line-height: 1.35;
 }
 
 /* Two equal columns, a shared settings row, and the sample-data note. */
 .home-content .desktop-dashboard {
-    width: 100%;
-    height: 100%;
-    min-height: 0;
-    max-width: none;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-template-rows: minmax(0, 1fr) 62px 12px;
-    gap: 8px 10px;
-    align-items: stretch;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  max-width: none;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: minmax(0, 1fr) 62px 12px;
+  gap: 8px 10px;
+  align-items: stretch;
 }
 
 /* Current prayer, playback controls and date/location. */
 .home-content .dashboard-left {
-    display: grid;
-    grid-template-rows: minmax(0, 1fr) 43px 82px;
-    gap: 8px;
-    min-width: 0;
-    min-height: 0;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) 43px 82px;
+  gap: 8px;
+  min-width: 0;
+  min-height: 0;
 }
 
 .home-content .reference-hero {
-    min-height: 0;
-    padding: 10px 20px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
+  min-height: 0;
+  padding: 10px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .home-content .reference-hero-inner {
-    width: 100%;
+  width: 100%;
 }
 
 .home-content .hero-mosque {
-    width: 28px;
-    height: 30px;
-    margin-top: 2px;
+  width: 28px;
+  height: 30px;
+  margin-top: 2px;
 }
 
 .home-content .reference-hero h1 {
-    font-size: 36px;
-    line-height: 1.05;
-    margin: 4px 0 2px;
+  font-size: 36px;
+  line-height: 1.05;
+  margin: 4px 0 2px;
 }
 
 .home-content .reference-prayer-time {
-    font-size: 27px;
-    line-height: 1.12;
+  font-size: 27px;
+  line-height: 1.12;
 }
 
 .home-content .prayer-progress {
-    margin-top: 12px;
+  margin-top: 12px;
 }
 
 .home-content .progress-labels {
-    font-size: 12px;
-    padding-bottom: 5px;
+  font-size: 12px;
+  padding-bottom: 5px;
 }
 
 .home-content .ornament-divider {
-    margin: 7px 0 4px;
+  margin: 7px 0 4px;
 }
 
 .home-content .ornament-divider svg {
-    width: 19px;
-    height: 19px;
+  width: 19px;
+  height: 19px;
 }
 
 .home-content .next-message {
-    max-width: 225px;
-    font-size: 14px;
-    line-height: 1.25;
+  max-width: 225px;
+  font-size: 14px;
+  line-height: 1.25;
 }
 
 .home-content .reference-player {
-    padding: 6px 11px;
-    gap: 7px;
+  padding: 6px 11px;
+  gap: 7px;
 }
 
 .home-content .round-button {
-    width: 29px;
-    height: 29px;
+  width: 29px;
+  height: 29px;
 }
 
 .home-content .volume-value {
-    font-size: 12px;
-    min-width: 4ch;
-    text-align: right;
+  font-size: 12px;
+  min-width: 4ch;
+  text-align: right;
 }
 
 .home-content .reference-location {
-    min-height: 0;
-    padding: 6px 10px;
-    gap: 4px;
-    justify-content: center;
-    font-size: 12px;
+  min-height: 0;
+  padding: 6px 10px;
+  gap: 4px;
+  justify-content: center;
+  font-size: 12px;
 }
 
 .home-content .location-line {
-    gap: 8px;
-    padding-bottom: 4px;
+  gap: 8px;
+  padding-bottom: 4px;
 }
 
 .home-content .location-line > span:not(.vertical-rule) {
-    flex-shrink: 0;
-    white-space: nowrap;
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .home-content .vertical-rule {
-    height: 15px;
+  height: 15px;
 }
 
 .home-content .date-line {
-    white-space: nowrap;
+  white-space: nowrap;
 }
 
 /* Stretch the seven rows to match the height of the left column. */
 .home-content .reference-schedule {
-    display: grid;
-    grid-template-rows: repeat(7, minmax(0, 1fr));
-    min-height: 0;
-    padding: 7px;
+  display: grid;
+  grid-template-rows: repeat(7, minmax(0, 1fr));
+  min-height: 0;
+  padding: 7px;
 }
 
 .home-content .reference-row {
-    min-height: 0;
-    grid-template-columns: minmax(0, 1fr) auto minmax(64px, 0.85fr);
-    column-gap: 6px;
-    padding: 0 9px;
+  min-height: 0;
+  grid-template-columns: minmax(0, 1fr) auto minmax(64px, 0.85fr);
+  column-gap: 6px;
+  padding: 0 9px;
 }
 
 .home-content .reference-name {
-    font-size: 14px;
-    overflow: hidden;
-    text-overflow: ellipsis;
+  font-size: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .home-content .reference-time {
-    font-size: 13px;
+  font-size: 13px;
 }
 
 .home-content .mode-control {
-    gap: 4px;
+  gap: 4px;
 }
 
 /* One horizontal row of dropdowns, without changing their appearance. */
 .home-content .reference-settings {
-    grid-column: 1 / -1;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    grid-template-rows: minmax(0, 1fr);
-    align-items: center;
-    gap: 10px;
-    padding: 7px 11px;
-    min-height: 0;
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  padding: 7px 11px;
+  min-height: 0;
 }
 
 .home-content .quick-field {
-    grid-column: auto;
-    grid-row: auto;
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    gap: 3px;
-    font-size: 12px;
+  grid-column: auto;
+  grid-row: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+  font-size: 12px;
 }
 
 .home-content .quick-field > span {
-    gap: 5px;
-    line-height: 1.2;
+  gap: 5px;
+  line-height: 1.2;
 }
 
 .home-content .quick-field svg {
-    width: 13px;
-    height: 13px;
+  width: 13px;
+  height: 13px;
 }
 
 .home-content .quick-field select {
-    height: 28px;
-    padding: 3px 8px;
-    font-size: 12px;
+  height: 28px;
+  padding: 3px 8px;
+  font-size: 12px;
 }
 
 .home-content .preview-note {
-    margin: 0;
-    line-height: 12px;
-    align-self: center;
+  margin: 0;
+  line-height: 12px;
+  align-self: center;
 }
 
 /* Also fit if the available client area is slightly shorter. */
 @media (max-height: 480px) {
-    .home-content {
-        padding: 9px 12px;
-    }
+  .home-content {
+    padding: 9px 12px;
+  }
 
-    .home-content .desktop-dashboard {
-        grid-template-rows: minmax(0, 1fr) 58px 12px;
-        row-gap: 7px;
-    }
+  .home-content .desktop-dashboard {
+    grid-template-rows: minmax(0, 1fr) 58px 12px;
+    row-gap: 7px;
+  }
 
-    .home-content .dashboard-left {
-        grid-template-rows: minmax(0, 1fr) 40px 68px;
-        gap: 6px;
-    }
+  .home-content .dashboard-left {
+    grid-template-rows: minmax(0, 1fr) 40px 68px;
+    gap: 6px;
+  }
 
-    .home-content .reference-hero {
-        padding: 7px 16px;
-    }
+  .home-content .reference-hero {
+    padding: 7px 16px;
+  }
 
-    .home-content .hero-mosque {
-        width: 23px;
-        height: 25px;
-        margin-top: 0;
-    }
+  .home-content .hero-mosque {
+    width: 23px;
+    height: 25px;
+    margin-top: 0;
+  }
 
-    .home-content .reference-hero h1 {
-        font-size: 31px;
-    }
+  .home-content .reference-hero h1 {
+    font-size: 31px;
+  }
 
-    .home-content .reference-prayer-time {
-        font-size: 24px;
-    }
+  .home-content .reference-prayer-time {
+    font-size: 24px;
+  }
 
-    .home-content .prayer-progress {
-        margin-top: 8px;
-    }
+  .home-content .prayer-progress {
+    margin-top: 8px;
+  }
 
-    .home-content .ornament-divider {
-        margin: 5px 0 3px;
-    }
+  .home-content .ornament-divider {
+    margin: 5px 0 3px;
+  }
 
-    .home-content .ornament-divider svg {
-        width: 16px;
-        height: 16px;
-    }
+  .home-content .ornament-divider svg {
+    width: 16px;
+    height: 16px;
+  }
 
-    .home-content .next-message {
-        font-size: 13px;
-    }
+  .home-content .next-message {
+    font-size: 13px;
+  }
 
-    .home-content .reference-player {
-        padding-block: 5px;
-    }
+  .home-content .reference-player {
+    padding-block: 5px;
+  }
 
-    .home-content .reference-location {
-        gap: 2px;
-        padding: 4px 10px;
-    }
+  .home-content .reference-location {
+    gap: 2px;
+    padding: 4px 10px;
+  }
 }
-
 
 /* Audio library: confined to the Athans page; home layout stays untouched. */
 .athan-drop-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
 }
 
 .athan-dropbox {
-    min-width: 0;
-    border: 1px dashed var(--border, #414035);
-    border-radius: 10px;
-    background: rgba(255, 255, 255, 0.025);
-    transition: border-color 150ms ease, background 150ms ease;
+  min-width: 0;
+  border: 1px dashed var(--border, #414035);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.025);
+  transition:
+    border-color 150ms ease,
+    background 150ms ease;
 }
 
 .athan-dropbox:hover,
 .athan-dropbox.dropbox-active {
-    border-color: var(--gold);
-    background: rgba(225, 188, 118, 0.08);
+  border-color: var(--gold);
+  background: rgba(225, 188, 118, 0.08);
 }
 
 .dropbox-button {
-    width: 100%;
-    min-height: 132px;
-    padding: 12px 8px;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 5px;
-    background: transparent;
-    border: 0;
-    border-radius: 10px;
-    text-align: center;
-    color: inherit;
+  width: 100%;
+  min-height: 132px;
+  padding: 12px 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  background: transparent;
+  border: 0;
+  border-radius: 10px;
+  text-align: center;
+  color: inherit;
 }
 
-.dropbox-button svg { color: var(--gold); }
-.dropbox-button strong { font-size: 15px; font-weight: 600; }
-.dropbox-button span { color: var(--muted); font-size: 12px; }
-.dropbox-button small { color: var(--muted); font-size: 10px; }
-.audio-library-error { color: #e4a6a0; font-size: 12px; overflow-wrap: anywhere; }
+.dropbox-button svg {
+  color: var(--gold);
+}
+.dropbox-button strong {
+  font-size: 15px;
+  font-weight: 600;
+}
+.dropbox-button span {
+  color: var(--muted);
+  font-size: 12px;
+}
+.dropbox-button small {
+  color: var(--muted);
+  font-size: 10px;
+}
+.audio-library-error {
+  color: #e4a6a0;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+/* ATHAN — Ambient background
+   Append this block to the END of src/App.css.
+   Scoped to the main application; onboarding and Dev windows are unaffected. */
+
+.athan-app {
+  position: relative;
+  isolation: isolate;
+  background: #12140f;
+}
+
+/* Spread the glow farther across the whole app and keep it entirely gold.
+   Both layers stay behind the interface and cannot intercept clicks. */
+.athan-app::before,
+.athan-app::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-repeat: no-repeat;
+}
+
+.athan-app::before {
+  background-image:
+    radial-gradient(
+      ellipse,
+      rgba(229, 193, 118, 0.34) 0%,
+      rgba(200, 151, 63, 0.14) 34%,
+      transparent 72%
+    ),
+    radial-gradient(
+      ellipse,
+      rgba(214, 173, 92, 0.3) 0%,
+      rgba(164, 118, 44, 0.12) 36%,
+      transparent 72%
+    ),
+    radial-gradient(
+      ellipse,
+      rgba(244, 214, 151, 0.22) 0%,
+      rgba(184, 140, 67, 0.09) 35%,
+      transparent 70%
+    );
+  background-size:
+    28% 44%,
+    34% 52%,
+    24% 38%;
+  background-position:
+    5% 14%,
+    89% 12%,
+    18% 82%;
+  animation: athan-ambient-drift-a 27s ease-in-out infinite;
+}
+
+.athan-app::after {
+  background-image:
+    radial-gradient(
+      ellipse,
+      rgba(237, 201, 131, 0.28) 0%,
+      rgba(192, 143, 56, 0.11) 36%,
+      transparent 72%
+    ),
+    radial-gradient(
+      ellipse,
+      rgba(207, 160, 73, 0.26) 0%,
+      rgba(148, 103, 38, 0.1) 35%,
+      transparent 72%
+    ),
+    radial-gradient(
+      ellipse,
+      rgba(227, 186, 101, 0.24) 0%,
+      rgba(170, 123, 51, 0.1) 36%,
+      transparent 74%
+    );
+  background-size:
+    31% 47%,
+    26% 40%,
+    36% 56%;
+  background-position:
+    78% 78%,
+    55% 28%,
+    97% 96%;
+  animation: athan-ambient-drift-b 33s ease-in-out -7s infinite;
+}
+
+/* Two different cycles make the orbs drift, pulse and spread out. */
+@keyframes athan-ambient-drift-a {
+  0%,
+  100% {
+    background-size:
+      28% 44%,
+      34% 52%,
+      24% 38%;
+    background-position:
+      5% 14%,
+      89% 12%,
+      18% 82%;
+    opacity: 0.78;
+  }
+  20% {
+    background-size:
+      36% 58%,
+      23% 35%,
+      30% 46%;
+    background-position:
+      21% 4%,
+      102% 38%,
+      2% 100%;
+    opacity: 0.96;
+  }
+  45% {
+    background-size:
+      22% 34%,
+      39% 60%,
+      18% 30%;
+    background-position:
+      52% 14%,
+      78% 72%,
+      33% 64%;
+    opacity: 0.64;
+  }
+  70% {
+    background-size:
+      32% 50%,
+      28% 43%,
+      33% 50%;
+    background-position:
+      84% 0%,
+      42% 88%,
+      8% 46%;
+    opacity: 0.9;
+  }
+}
+
+@keyframes athan-ambient-drift-b {
+  0%,
+  100% {
+    background-size:
+      31% 47%,
+      26% 40%,
+      36% 56%;
+    background-position:
+      78% 78%,
+      55% 28%,
+      97% 96%;
+    opacity: 0.68;
+  }
+  18% {
+    background-size:
+      20% 31%,
+      33% 50%,
+      25% 40%;
+    background-position:
+      96% 58%,
+      66% 2%,
+      72% 86%;
+    opacity: 0.84;
+  }
+  42% {
+    background-size:
+      38% 58%,
+      19% 29%,
+      30% 46%;
+    background-position:
+      63% 100%,
+      30% 18%,
+      92% 40%;
+    opacity: 0.58;
+  }
+  68% {
+    background-size:
+      27% 42%,
+      35% 54%,
+      21% 33%;
+    background-position:
+      8% 70%,
+      70% 54%,
+      48% 6%;
+    opacity: 0.92;
+  }
+  84% {
+    background-size:
+      24% 37%,
+      28% 44%,
+      34% 52%;
+    background-position:
+      0% 32%,
+      26% 98%,
+      88% 8%;
+    opacity: 0.76;
+  }
+}
+
+/* Keep the original dashboard gradients and patterns. Only reduce the
+   opacity of their BACKGROUNDS; text, icons and controls stay fully opaque. */
+.athan-app .desktop-sidebar {
+  background: linear-gradient(
+    160deg,
+    rgba(25, 26, 21, 0.83),
+    rgba(28, 28, 23, 0.79) 72%,
+    rgba(40, 37, 26, 0.71)
+  );
+}
+
+.athan-app .ornament-panel {
+  background: linear-gradient(
+    130deg,
+    rgba(41, 39, 31, 0.73),
+    rgba(29, 30, 25, 0.69) 70%
+  );
+}
+
+.athan-app .reference-hero {
+  background:
+    radial-gradient(ellipse at 15% 0%, rgba(91, 72, 42, 0.6), transparent 55%),
+    linear-gradient(140deg, rgba(44, 42, 32, 0.77), rgba(25, 26, 22, 0.65) 68%);
+}
+
+.athan-app .reference-settings {
+  background: linear-gradient(
+    130deg,
+    rgba(32, 31, 26, 0.75),
+    rgba(25, 26, 22, 0.7)
+  );
+}
+
+.athan-app .settings-panel {
+  background: rgba(34, 34, 28, 0.78);
+}
+
+/* Respect the user's Windows/browser reduced-motion preference. */
+@media (prefers-reduced-motion: reduce) {
+  .athan-app::before,
+  .athan-app::after {
+    animation: none;
+  }
+}

@@ -693,7 +693,14 @@ function encodeFileName(name) {
   ).join("");
 }
 
-function MainApp() {
+function MainApp({ setupEntrance = false }) {
+  // Only the completed setup wizard can request this one-time entrance.
+  const [enteringHome, setEnteringHome] = useState(setupEntrance);
+  useEffect(() => {
+    if (!enteringHome) return;
+    const timer = window.setTimeout(() => setEnteringHome(false), 1400);
+    return () => window.clearTimeout(timer);
+  }, [enteringHome]);
   const [savedSettings, setSettings] = useState(() => {
     const saved = loadSettings();
     if (saved.useDeviceTimezone) saved.timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || saved.timezone;
@@ -951,6 +958,7 @@ function MainApp() {
     categoryRecordings(currentCategory).find((r) => r.id === settings.reciters[current.id]) ||
     categoryRecordings(currentCategory).find((r) => r.id === currentDefault);
   function navigate(id) {
+    setEnteringHome(false);
     setPage(id);
     setDrawer(false);
     document.querySelector(".main-content")?.scrollTo(0, 0);
@@ -1024,7 +1032,7 @@ function MainApp() {
     />
   );
   return (
-    <div className="athan-app">
+    <div className={`athan-app${enteringHome && page === "home" ? " setup-home-entering" : ""}`}>
       <aside className="desktop-sidebar">
         <button className="desktop-brand" onClick={() => navigate("home")}>
           <img src={appIcon} alt="" />
@@ -1762,8 +1770,8 @@ function SetupGate() {
   },[]);
   if(error)return <div className="setup-loading"><p>Could not load setup state: {error}</p><button className="setup-secondary" onClick={()=>window.location.reload()}>Retry</button></div>;
   if(ready===null)return <div className="setup-loading">Loading Athan…</div>;
-  if(!ready)return <Onboarding defaults={DEFAULTS} methods={METHODS} icon={appIcon} onComplete={()=>setReady(true)}/>;
-  return <MainApp/>;
+  if(!ready)return <Onboarding defaults={DEFAULTS} methods={METHODS} icon={appIcon} onComplete={()=>setReady("fresh")}/>;
+  return <MainApp setupEntrance={ready === "fresh"}/>;
 }
 export default function App() {
   if (devExtension?.isDevWindow()) {

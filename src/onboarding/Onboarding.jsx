@@ -1,7 +1,13 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import regions from "./zones.json";
 import "./onboarding.css";
+import "./setup-transition.css";
+
+// Keep these in sync with setup-transition.css.
+const EXIT_MS = 200;
+const ENTER_MS = 420;
+const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 const STEPS = ["Welcome", "Notifications", "Location & time", "Calculation", "Juristic method", "Startup & audio", "Ready"];
 const countryNames = new Intl.DisplayNames(["en"], { type: "region" });
@@ -115,6 +121,54 @@ async function reverseGeocode(lat, lon) {
 
 export default function Onboarding({ defaults, methods, icon, onComplete }) {
   const [step, setStep] = useState(0);
+  const [greeting, setGreeting] = useState(false);
+  const [motion, setMotion] = useState(null);
+  const [hasNavigated, setHasNavigated] = useState(false);
+  // The lock prevents rapid clicks from skipping steps before React re-renders.
+  const navigationLock = useRef(false);
+  const saveLock = useRef(false);
+
+  function moveTo(target) {
+    if (navigationLock.current || greeting) return;
+    navigationLock.current = true;
+    setHasNavigated(true);
+    setMotion({
+      target,
+      phase: "out",
+      direction: target === "greeting" || target > step ? "forward" : "back",
+      boundary: step === 0 || target === 0 || target === "greeting",
+    });
+  }
+
+  // Keep the old step mounted for its exit, then mount the new step for its
+  // entrance. Cancel timers if the wizard unmounts (including Dev reset).
+  useEffect(() => {
+    if (!motion) return;
+    const timer = window.setTimeout(() => {
+      if (motion.phase === "out") {
+        if (motion.target === "greeting") {
+          setGreeting(true);
+          setMotion(null);
+          navigationLock.current = false;
+        } else {
+          setStep(motion.target);
+          setMotion({ ...motion, phase: "in" });
+        }
+      } else {
+        setMotion(null);
+        navigationLock.current = false;
+      }
+    }, reducedMotion() ? 0 : motion.phase === "out" ? EXIT_MS : ENTER_MS);
+    return () => window.clearTimeout(timer);
+  }, [motion]);
+
+  // Enter the dashboard only after the native setup commit succeeds and
+  // the final greeting has been displayed. Clean up on unmount.
+  useEffect(() => {
+    if (!greeting) return;
+    const timer = window.setTimeout(onComplete, 1800);
+    return () => window.clearTimeout(timer);
+  }, [greeting, onComplete]);
   const [draft, setDraft] = useState(() => initial(defaults));
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -230,6 +284,7 @@ export default function Onboarding({ defaults, methods, icon, onComplete }) {
   }
 
   async function next() {
+    if (navigationLock.current || saveLock.current || busy || greeting) return;
     setError("");
     setMessage("");
     if (step === 2 && !validLocation()) {
@@ -237,9 +292,10 @@ export default function Onboarding({ defaults, methods, icon, onComplete }) {
       return;
     }
     if (step < STEPS.length - 1) {
-      setStep((s) => s + 1);
+      moveTo(step + 1);
       return;
     }
+    saveLock.current = true;
     setBusy(true);
     try {
       const saved = {
@@ -251,16 +307,22 @@ export default function Onboarding({ defaults, methods, icon, onComplete }) {
       };
       localStorage.setItem("athan-ui-settings-v1", JSON.stringify(saved));
       await invoke("finish_setup", { autoStart: saved.autoStart });
-      onComplete();
+      moveTo("greeting");
     } catch (e) {
       setError(`Could not finish setup: ${e}`);
     } finally {
+      saveLock.current = false;
       setBusy(false);
     }
   }
 
+  const motionClass = motion
+    ? ` setup-motion-${motion.phase} setup-motion-${motion.direction}${motion.boundary ? " setup-motion-boundary" : ""}`
+    : "";
+  const introClass = !hasNavigated && step === 0 ? " setup-initial" : "";
+
   return (
-    <div className="setup-shell">
+    <div className={`setup-shell${step === 0 || greeting ? " setup-splash-shell" : ""}${introClass}${motionClass}`}>
       <div className="setup-ambient" aria-hidden="true">
         <span className="setup-orb orb-a" />
         <span className="setup-orb orb-b" />
@@ -273,6 +335,17 @@ export default function Onboarding({ defaults, methods, icon, onComplete }) {
         <span className="setup-grid-glow" />
       </div>
 
+      {step === 0 || greeting ? (
+        <main className={`setup-splash${greeting ? " setup-greeting" : " setup-welcome"}`}>
+          <h1>{greeting ? "Assalamualaikum" : "WELCOME"}</h1>
+          {!greeting && (
+            <button className="setup-primary setup-welcome-button" disabled={!!motion || busy} onClick={next}>
+              Continue
+            </button>
+          )}
+        </main>
+      ) : (
+      <>
       <aside className="setup-side">
         <img src={icon} alt="" />
         <strong>Athan</strong>
@@ -296,30 +369,6 @@ export default function Onboarding({ defaults, methods, icon, onComplete }) {
         </header>
 
         <section className="setup-content" key={step}>
-          {step === 0 && (
-            <>
-              <h1>Welcome to Athan</h1>
-              <p>
-                Set up your prayer reminders, location, and preferences. Athan keeps running in the
-                system tray even after you close its main window.
-              </p>
-              <div className="setup-plain-list">
-                <div>
-                  <strong>Default Athans</strong>
-                  <small>Nasser Al-Qatami for Fajr and all other Athans.</small>
-                </div>
-                <div>
-                  <strong>Default volume</strong>
-                  <small>50% at first launch.</small>
-                </div>
-                <div>
-                  <strong>Default alerts</strong>
-                  <small>All seven events start with sound enabled.</small>
-                </div>
-              </div>
-            </>
-          )}
-
           {step === 1 && (
             <>
               <h1>Prayer notifications</h1>
@@ -484,20 +533,23 @@ export default function Onboarding({ defaults, methods, icon, onComplete }) {
         <footer>
           <button
             className="setup-secondary"
-            disabled={step === 0 || busy}
+            disabled={step === 0 || busy || !!motion}
             onClick={() => {
-              setStep((s) => s - 1);
+              if (navigationLock.current || saveLock.current) return;
+              moveTo(step - 1);
               setError("");
               setMessage("");
             }}
           >
             Back
           </button>
-          <button className="setup-primary" disabled={busy} onClick={next}>
+          <button className="setup-primary" disabled={busy || !!motion} onClick={next}>
             {step === STEPS.length - 1 ? "Start Athan" : "Continue"}
           </button>
         </footer>
       </main>
+      </>
+      )}
     </div>
   );
 }
