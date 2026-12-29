@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import "./App.css";
 import appIcon from "./assets/athan-icon.png";
 
@@ -279,7 +280,9 @@ const DEFAULTS = {
     qiyam: "notification",
   },
   reciters: Object.fromEntries(PRAYERS.map((p) => [p.id, "none"])),
-  defaultRecording: "none",
+  defaultRecording: "bundled/otherprayers/Nasser Al-Qatami.mp3",
+  defaultFajrRecording: "bundled/fajr/Nasser Al-Qatami.mp3",
+  audioDefaultsVersion: 1,
   volume: 50,
   dua: true,
   duaRecording: "none",
@@ -296,6 +299,18 @@ function loadSettings() {
     return {
       ...DEFAULTS,
       ...saved,
+      // Upgrade the old empty defaults once, without replacing chosen recordings.
+      audioDefaultsVersion: DEFAULTS.audioDefaultsVersion,
+      defaultRecording:
+        saved.audioDefaultsVersion !== DEFAULTS.audioDefaultsVersion &&
+        (!saved.defaultRecording || saved.defaultRecording === "none")
+          ? DEFAULTS.defaultRecording
+          : saved.defaultRecording ?? DEFAULTS.defaultRecording,
+      defaultFajrRecording:
+        saved.audioDefaultsVersion !== DEFAULTS.audioDefaultsVersion &&
+        (!saved.defaultFajrRecording || saved.defaultFajrRecording === "none")
+          ? DEFAULTS.defaultFajrRecording
+          : saved.defaultFajrRecording ?? DEFAULTS.defaultFajrRecording,
       modes: { ...DEFAULTS.modes, ...saved.modes },
       reciters: { ...DEFAULTS.reciters, ...saved.reciters },
       offsets: { ...DEFAULTS.offsets, ...saved.offsets },
@@ -609,20 +624,94 @@ function CalendarPage() {
     </section>
   );
 }
+// A drop area accepts files only for its own prayer category.
+const AUDIO_ACCEPT = ".mp3,.wav,.ogg,.m4a,.aac,.flac,.wma";
+const MAX_AUDIO_BYTES = 50 * 1024 * 1024;
+
+function AthanDropBox({ title, category, onImport, busy }) {
+  const input = useRef(null);
+  const [dragging, setDragging] = useState(false);
+
+  return (
+    <div
+      className={`athan-dropbox ${dragging ? "dropbox-active" : ""}`}
+      onDragOver={(event) => {
+        event.preventDefault();
+        event.dataTransfer.dropEffect = busy ? "none" : "copy";
+        if (!busy) setDragging(true);
+      }}
+      onDragLeave={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setDragging(false);
+      }}
+      onDrop={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        setDragging(false);
+        if (!busy) onImport(category, Array.from(event.dataTransfer.files));
+      }}
+    >
+      <input
+        ref={input}
+        type="file"
+        accept={AUDIO_ACCEPT}
+        multiple
+        hidden
+        disabled={busy}
+        onChange={(event) => {
+          const files = Array.from(event.target.files || []);
+          event.target.value = "";
+          onImport(category, files);
+        }}
+      />
+      <button
+        type="button"
+        className="dropbox-button"
+        disabled={busy}
+        onClick={() => input.current?.click()}
+        aria-label={`Import ${title}`}
+      >
+        <Icon name="upload" size={22} />
+        <strong>{title}</strong>
+        <span>{busy ? "Importing…" : "Drop audio files or click to browse"}</span>
+        <small>MP3, WAV, OGG, M4A, AAC, FLAC, WMA</small>
+      </button>
+    </div>
+  );
+}
+
+// Use an ASCII-only header so filenames in Arabic and other scripts survive IPC.
+function encodeFileName(name) {
+  return Array.from(new TextEncoder().encode(name), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+}
+
+function audioMime(filename) {
+  const extension = filename.split(".").pop().toLowerCase();
+  return ({
+    mp3: "audio/mpeg", wav: "audio/wav", ogg: "audio/ogg",
+    m4a: "audio/mp4", aac: "audio/aac", flac: "audio/flac", wma: "audio/x-ms-wma",
+  })[extension] || "application/octet-stream";
+}
+
 function App() {
   const [settings, setSettings] = useState(loadSettings);
   const [page, setPage] = useState("home");
   const [drawer, setDrawer] = useState(false);
   const [now, setNow] = useState(() => new Date());
   const [recordings, setRecordings] = useState([]);
+  const [libraryLoading, setLibraryLoading] = useState(true);
+  const [libraryError, setLibraryError] = useState("");
+  const [importing, setImporting] = useState(false);
+  const importLock = useRef(false);
   const [playing, setPlaying] = useState(false);
   const [audioName, setAudioName] = useState("");
   const [notice, setNotice] = useState("");
-  const audio = useRef(null),
-    fileInput = useRef(null),
-    drawerRef = useRef(null),
-    urls = useRef([]);
+  const audio = useRef(null);
+  const drawerRef = useRef(null);
+  const audioUrl = useRef("");
   const audioSource = useRef("");
+  const playbackRequest = useRef(0);
   const update = (key, value) =>
     setSettings((prev) => ({ ...prev, [key]: value }));
   const updateMap = (key, id, value) =>
@@ -659,12 +748,34 @@ function App() {
     const timer = setTimeout(() => setNotice(""), 5000);
     return () => clearTimeout(timer);
   }, [notice]);
-  useEffect(
-    () => () => {
-      urls.current.forEach(URL.revokeObjectURL);
-    },
-    [],
-  );
+  // Discover the bundled and imported recordings whenever the app starts.
+  async function refreshLibrary() {
+    setLibraryLoading(true);
+    setLibraryError("");
+    try {
+      const items = await invoke("list_recordings");
+      setRecordings(items);
+    } catch (error) {
+      setLibraryError(String(error));
+    } finally {
+      setLibraryLoading(false);
+    }
+  }
+  useEffect(() => {
+    refreshLibrary();
+    // Prevent dropping a file outside the boxes from navigating away from the app.
+    const preventDrop = (event) => event.preventDefault();
+    window.addEventListener("dragover", preventDrop);
+    window.addEventListener("drop", preventDrop);
+    return () => {
+      window.removeEventListener("dragover", preventDrop);
+      window.removeEventListener("drop", preventDrop);
+      playbackRequest.current += 1;
+      if (audioUrl.current) URL.revokeObjectURL(audioUrl.current);
+      audioUrl.current = "";
+      audioSource.current = "";
+    };
+  }, []);
   const secondsNow = previewClock(now, settings.timezone);
   const secondsFor = (p) => {
     const [h, m] = p.time.split(":").map(Number);
@@ -716,53 +827,94 @@ function App() {
   } catch {
     dateLabel = now.toDateString();
   }
-  const recordingOptions = [
-    { value: "none", label: "No recording selected" },
-    ...recordings.map((r) => ({ value: r.id, label: r.name })),
+  const categoryFor = (prayerId) => prayerId === "fajr" ? "fajr" : "otherprayers";
+  const categoryRecordings = (category) => recordings.filter((r) => r.category === category);
+  const recordingOptions = (category, placeholder = "No recording selected") => [
+    { value: "none", label: placeholder },
+    ...categoryRecordings(category).map((r) => ({
+      value: r.id,
+      label: r.name + (r.source === "custom" ? " (Imported)" : ""),
+    })),
   ];
+  const validSelection = (category, id) =>
+    categoryRecordings(category).some((r) => r.id === id) ? id : "none";
+  const currentCategory = categoryFor(current.id);
+  const currentDefault = currentCategory === "fajr"
+    ? settings.defaultFajrRecording : settings.defaultRecording;
   const currentRecording =
-    recordings.find((r) => r.id === settings.reciters[current.id]) ||
-    recordings.find((r) => r.id === settings.defaultRecording);
+    categoryRecordings(currentCategory).find((r) => r.id === settings.reciters[current.id]) ||
+    categoryRecordings(currentCategory).find((r) => r.id === currentDefault);
   function navigate(id) {
     setPage(id);
     setDrawer(false);
     document.querySelector(".main-content")?.scrollTo(0, 0);
   }
-  function importRecordings(event) {
-    const files = Array.from(event.target.files || []);
-    const added = files.map((file, i) => {
-      const url = URL.createObjectURL(file);
-      urls.current.push(url);
-      return { id: `${Date.now()}-${i}`, name: file.name, url };
-    });
-    setRecordings((prev) => [...prev, ...added]);
-    if (added.length)
-      setNotice(
-        `${added.length} recording${added.length === 1 ? "" : "s"} imported for this session.`,
-      );
-    event.target.value = "";
+  // Send file bytes to Rust; Rust writes them to the correct sounds subfolder.
+  async function importRecordings(category, files) {
+    if (!files.length || importLock.current) return;
+    importLock.current = true;
+    setImporting(true);
+    const failed = [];
+    let added = 0;
+    try {
+      for (const file of files) {
+        try {
+          if (file.size === 0 || file.size > MAX_AUDIO_BYTES) {
+            throw new Error("Choose a non-empty audio file up to 50 MB.");
+          }
+          await invoke("import_athan", new Uint8Array(await file.arrayBuffer()), {
+            headers: {
+              "x-athan-category": category,
+              "x-athan-filename": encodeFileName(file.name),
+            },
+          });
+          added += 1;
+        } catch (error) {
+          failed.push(`${file.name}: ${String(error)}`);
+        }
+      }
+      await refreshLibrary();
+      setNotice([
+        added ? `${added} recording${added === 1 ? "" : "s"} saved to ${category}.` : "",
+        ...failed,
+      ].filter(Boolean).join(" "));
+    } finally {
+      importLock.current = false;
+      setImporting(false);
+    }
   }
+
+  // Load one file at a time as binary data instead of exposing the filesystem to React.
   async function previewRecording(recording) {
     if (!recording) {
-      setNotice("Import and select an Athan recording first.");
+      setNotice("Select an Athan recording first.");
       navigate("recitations");
       return;
     }
     const el = audio.current;
     if (!el) return;
+    const request = ++playbackRequest.current;
     if (audioSource.current === recording.id && !el.paused) {
       el.pause();
       return;
     }
-    if (audioSource.current !== recording.id) {
-      el.src = recording.url;
-      audioSource.current = recording.id;
-    }
-    setAudioName(recording.name);
     try {
+      if (audioSource.current !== recording.id) {
+        el.pause();
+        const bytes = await invoke("read_recording", { id: recording.id });
+        if (request !== playbackRequest.current) return;
+        const url = URL.createObjectURL(new Blob([bytes], { type: audioMime(recording.filename) }));
+        if (audioUrl.current) URL.revokeObjectURL(audioUrl.current);
+        audioUrl.current = url;
+        el.src = url;
+        audioSource.current = recording.id;
+      }
+      setAudioName(recording.name);
       await el.play();
-    } catch {
-      setNotice("This audio file could not be played.");
+    } catch (error) {
+      if (request === playbackRequest.current) {
+        setNotice(`Could not play ${recording.name}: ${String(error)}`);
+      }
     }
   }
   const playButton = () => {
@@ -770,6 +922,7 @@ function App() {
     else previewRecording(currentRecording);
   };
   const stopButton = () => {
+    playbackRequest.current += 1;
     if (audio.current) {
       audio.current.pause();
       audio.current.currentTime = 0;
@@ -790,14 +943,6 @@ function App() {
         onPlay={() => setPlaying(true)}
         onPause={() => setPlaying(false)}
         onEnded={() => setPlaying(false)}
-      />
-      <input
-        ref={fileInput}
-        type="file"
-        accept="audio/*,.mp3,.wav,.ogg,.m4a"
-        multiple
-        hidden
-        onChange={importRecordings}
       />
       <aside className="desktop-sidebar">
         <button className="desktop-brand" onClick={() => navigate("home")}>
@@ -1018,16 +1163,11 @@ function App() {
                 </span>
                 <Select
                   label="Default Athan recording"
-                  value={
-                    recordings.some((r) => r.id === settings.defaultRecording)
-                      ? settings.defaultRecording
-                      : "none"
-                  }
-                  onChange={(v) => update("defaultRecording", v)}
-                  options={[
-                    { value: "none", label: "Default" },
-                    ...recordings.map((r) => ({ value: r.id, label: r.name })),
-                  ]}
+                  value={validSelection(currentCategory, currentDefault)}
+                  onChange={(v) => update(
+                    currentCategory === "fajr" ? "defaultFajrRecording" : "defaultRecording", v,
+                  )}
+                  options={recordingOptions(currentCategory, "Select Athan")}
                 />
               </label>
               <label className="quick-field quick-juristic">
@@ -1268,72 +1408,60 @@ function App() {
             {page === "recitations" && (
               <>
                 <section className="panel settings-panel">
-                  <div className="panel-heading">
-                    <div>
-                      <h2>Recording library</h2>
-                      <p>Import your own audio files.</p>
-                    </div>
-                    <button
-                      className="primary-button"
-                      onClick={() => fileInput.current?.click()}
-                    >
-                      <Icon name="upload" size={17} /> Import audio
-                    </button>
+                  <h2>Import Athans</h2>
+                  <div className="athan-drop-grid">
+                    <AthanDropBox title="Fajr Athans" category="fajr"
+                      onImport={importRecordings} busy={importing} />
+                    <AthanDropBox title="Other Athans" category="otherprayers"
+                      onImport={importRecordings} busy={importing} />
                   </div>
-                  {recordings.length === 0 ? (
-                    <div className="empty-state">
-                      <Icon name="music" size={30} />
-                      <strong>No recordings imported</strong>
-                      <span>MP3, WAV and other supported audio formats.</span>
-                    </div>
-                  ) : (
-                    recordings.map((r) => (
-                      <SettingRow key={r.id} title={r.name}>
-                        <button
-                          className="icon-button"
-                          aria-label={`Preview ${r.name}`}
-                          onClick={() => previewRecording(r)}
-                        >
-                          <Icon
-                            name={
-                              playing && audioSource.current === r.id
-                                ? "pause"
-                                : "play"
-                            }
-                          />
-                        </button>
-                      </SettingRow>
-                    ))
-                  )}
+                  <p className="muted">Files are copied to the audio library and remain available after restarting. Originals are not moved.</p>
+                  {libraryError && <p className="audio-library-error" role="alert">{libraryError}</p>}
+                  <button className="secondary-button" onClick={refreshLibrary}
+                    disabled={libraryLoading || importing}>
+                    {libraryLoading ? "Loading recordings…" : "Refresh library"}
+                  </button>
                 </section>
                 <section className="panel settings-panel">
+                  <h2>Default Athans</h2>
+                  <Field label="Fajr Athan">
+                    <Select label="Default Fajr Athan"
+                      value={validSelection("fajr", settings.defaultFajrRecording)}
+                      onChange={(v) => update("defaultFajrRecording", v)}
+                      options={recordingOptions("fajr")} />
+                  </Field>
+                  <Field label="Other Athans">
+                    <Select label="Default regular Athan"
+                      value={validSelection("otherprayers", settings.defaultRecording)}
+                      onChange={(v) => update("defaultRecording", v)}
+                      options={recordingOptions("otherprayers")} />
+                  </Field>
+                </section>
+                {[["fajr", "Fajr recordings"], ["otherprayers", "Other prayer recordings"]].map(([category, title]) => (
+                  <section className="panel settings-panel" key={category}>
+                    <h2>{title} ({categoryRecordings(category).length})</h2>
+                    {categoryRecordings(category).length === 0 ? (
+                      <p className="muted">{libraryLoading ? "Loading…" : "No recordings in this folder."}</p>
+                    ) : categoryRecordings(category).map((r) => (
+                      <SettingRow key={r.id} title={r.name}
+                        description={r.source === "custom" ? "Imported recording" : r.filename}>
+                        <button className="icon-button" aria-label={`Preview ${r.name}`}
+                          onClick={() => previewRecording(r)}>
+                          <Icon name={playing && audioSource.current === r.id ? "pause" : "play"} />
+                        </button>
+                      </SettingRow>
+                    ))}
+                  </section>
+                ))}
+                <section className="panel settings-panel">
                   <h2>Recitation per prayer</h2>
-                  <p className="muted">
-                    You can choose a separate recording for Fajr or any other
-                    prayer.
-                  </p>
+                  <p className="muted">Override the default recording for any prayer.</p>
                   {PRAYERS.map((p) => (
-                    <SettingRow
-                      key={p.id}
-                      title={p.name}
-                      description={
-                        p.id === "fajr"
-                          ? "Choose a Fajr-specific Athan."
-                          : undefined
-                      }
-                    >
-                      <Select
-                        label={`${p.name} recitation`}
-                        value={
-                          recordings.some(
-                            (r) => r.id === settings.reciters[p.id],
-                          )
-                            ? settings.reciters[p.id]
-                            : "none"
-                        }
+                    <SettingRow key={p.id} title={p.name}>
+                      <Select label={`${p.name} recitation`}
+                        value={validSelection(categoryFor(p.id), settings.reciters[p.id])}
                         onChange={(v) => updateMap("reciters", p.id, v)}
-                        options={recordingOptions}
-                      />
+                        options={recordingOptions(categoryFor(p.id), "Use default")} />
                     </SettingRow>
                   ))}
                 </section>
@@ -1368,7 +1496,7 @@ function App() {
                 <h2>Playback</h2>
                 <SettingRow
                   title="Athan volume"
-                  description="Applies to imported audio previews."
+                  description="Applies to all audio previews."
                 >
                   <span className="gold-text">{settings.volume}%</span>
                 </SettingRow>
@@ -1394,13 +1522,9 @@ function App() {
                 <Field label="Dua recording">
                   <Select
                     label="Dua recording"
-                    value={
-                      recordings.some((r) => r.id === settings.duaRecording)
-                        ? settings.duaRecording
-                        : "none"
-                    }
+                    value={validSelection("dua", settings.duaRecording)}
                     onChange={(v) => update("duaRecording", v)}
-                    options={recordingOptions}
+                    options={recordingOptions("dua")}
                   />
                 </Field>
                 <button

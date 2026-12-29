@@ -2085,3 +2085,47 @@ body {
         padding: 4px 10px;
     }
 }
+
+
+/* Audio library: confined to the Athans page; home layout stays untouched. */
+.athan-drop-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.athan-dropbox {
+    min-width: 0;
+    border: 1px dashed var(--border, #414035);
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.025);
+    transition: border-color 150ms ease, background 150ms ease;
+}
+
+.athan-dropbox:hover,
+.athan-dropbox.dropbox-active {
+    border-color: var(--gold);
+    background: rgba(225, 188, 118, 0.08);
+}
+
+.dropbox-button {
+    width: 100%;
+    min-height: 132px;
+    padding: 12px 8px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    background: transparent;
+    border: 0;
+    border-radius: 10px;
+    text-align: center;
+    color: inherit;
+}
+
+.dropbox-button svg { color: var(--gold); }
+.dropbox-button strong { font-size: 15px; font-weight: 600; }
+.dropbox-button span { color: var(--muted); font-size: 12px; }
+.dropbox-button small { color: var(--muted); font-size: 10px; }
+.audio-library-error { color: #e4a6a0; font-size: 12px; overflow-wrap: anywhere; }
