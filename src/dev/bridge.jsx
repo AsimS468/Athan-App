@@ -15,19 +15,32 @@ export function useDev(settings) {
   const [context, setContext] = useState(null);
   const [available, setAvailable] = useState(false);
   useEffect(() => {
-    let stopped = false, timer;
+    let stopped = false;
+    let timer;
+
     async function refresh() {
-      try {
-        const next = await invoke("dev_context");
-        if (!stopped) { setContext(next); setAvailable(true); }
-      } catch {
-        if (!stopped) { setAvailable(false); setContext(null); }
-      } finally {
-        if (!stopped) timer = setTimeout(refresh, 500);
-      }
+        try {
+            const next = await invoke("dev_context");
+
+            if (!stopped) {
+                setContext(next);
+                setAvailable(true);
+                timer = setTimeout(refresh, 500);
+            }
+        } catch {
+            if (!stopped) {
+                setAvailable(false);
+                setContext(null);
+            }
+        }
     }
+
     refresh();
-    return () => { stopped = true; clearTimeout(timer); };
+
+    return () => {
+        stopped = true;
+        clearTimeout(timer);
+    };
   }, []);
   return {
     available, context,
