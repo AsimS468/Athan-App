@@ -276,12 +276,12 @@ const DEFAULTS = {
   offsets: Object.fromEntries(PRAYERS.map((p) => [p.id, 0])),
   modes: {
     fajr: "athan",
-    sunrise: "silent",
+    sunrise: "athan",
     dhuhr: "athan",
     asr: "athan",
     maghrib: "athan",
     isha: "athan",
-    qiyam: "notification",
+    qiyam: "athan",
   },
   reciters: Object.fromEntries(PRAYERS.map((p) => [p.id, "none"])),
   defaultRecording: "bundled/otherprayers/Nasser Al-Qatami.mp3",
@@ -317,7 +317,7 @@ function loadSettings() {
           ? DEFAULTS.defaultFajrRecording
           : saved.defaultFajrRecording ?? DEFAULTS.defaultFajrRecording,
       modes: { ...DEFAULTS.modes, ...saved.modes },
-      reciters: { ...DEFAULTS.reciters, ...saved.reciters },
+      reciters: Object.fromEntries(PRAYERS.map((p) => [p.id, saved.reciters?.[p.id] ?? "none"])),
       offsets: { ...DEFAULTS.offsets, ...saved.offsets },
     };
   } catch {
@@ -629,7 +629,7 @@ function CalendarPage({ today }) {
   );
 }
 // A drop area accepts files only for its own prayer category.
-const AUDIO_ACCEPT = ".mp3,.wav,.ogg,.m4a,.aac,.flac,.wma";
+const AUDIO_ACCEPT = ".mp3,.wav,.ogg,.oga,.opus,.m4a,.m4b,.aac,.flac,.wma,.asf,.aif,.aiff,.aifc,.alac,.caf,.mka,.mp2,.mp1,.amr,.ac3,.eac3,.au,.ape,.wv,.tta,.mpc,.spx,.m4r,.webm,.mp4";
 const MAX_AUDIO_BYTES = 50 * 1024 * 1024;
 
 function AthanDropBox({ title, category, onImport, busy }) {
@@ -677,7 +677,7 @@ function AthanDropBox({ title, category, onImport, busy }) {
         <Icon name="upload" size={22} />
         <strong>{title}</strong>
         <span>{busy ? "Importing…" : "Drop audio files or click to browse"}</span>
-        <small>MP3, WAV, OGG, M4A, AAC, FLAC, WMA</small>
+        <small>MP3, WAV, WMA, AAC, FLAC, Opus, AIFF and more</small>
       </button>
     </div>
   );
@@ -840,7 +840,7 @@ function MainApp() {
   useEffect(() => {
     invoke("set_tray_schedule", {
       timezone: savedSettings.timezone,
-      prayers: PRAYERS.map(({ name, time }) => ({ name, time })),
+      prayers: DISPLAY_TIMES.map(({ name, time }) => ({ name, time })),
     }).catch((error) => {
       console.error("Could not update tray schedule:", error);
     });
@@ -1529,7 +1529,7 @@ function MainApp() {
                 ))}
                 <section className="panel settings-panel">
                   <h2>Recitation per prayer</h2>
-                  <p className="muted">Override the default recording for any prayer.</p>
+                  <p className="muted">Override the default recording for each of the five prayers. Sunrise and Qiyaam use the fixed digital clock beep instead.</p>
                   {PRAYERS.map((p) => (
                     <SettingRow key={p.id} title={p.name}>
                       <Select label={`${p.name} recitation`}
@@ -1538,6 +1538,9 @@ function MainApp() {
                         options={recordingOptions(categoryFor(p.id), "Use default")} />
                     </SettingRow>
                   ))}
+                  <SettingRow title="Sunrise & Qiyaam" description="Built-in triple beep; cannot be changed.">
+                    <span className="gold-text">Fixed sound</span>
+                  </SettingRow>
                 </section>
               </>
             )}
@@ -1545,8 +1548,7 @@ function MainApp() {
               <section className="panel settings-panel">
                 <h2>Prayer alerts</h2>
                 <p className="muted">
-                  Set each of the five prayers to play an Athan and show a notification,
-                  show a notification only, or stay silent. Sunrise and Qiyaam alerts are not scheduled yet.
+                  Choose audio and notification, notification only, or silent for all seven events. Sunrise and Qiyaam are reminders, not additional obligatory prayers. For Sunrise and Qiyaam, speaker mode plays the built-in triple beep. Notification-only uses the Windows notification sound.
                 </p>
                 {DISPLAY_TIMES.map((p) => (
                   <SettingRow
@@ -1554,7 +1556,7 @@ function MainApp() {
                     title={p.name}
                     description={
                       {
-                        athan: "Play Athan and notify",
+                        athan: ["sunrise", "qiyam"].includes(p.id) ? "Play triple beep and notify" : "Play recording and notify",
                         notification: "Notification only",
                         silent: "Silent",
                       }[settings.modes[p.id]]

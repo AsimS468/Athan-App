@@ -33,12 +33,12 @@ pub fn set_tray_schedule(
     timezone: String,
     prayers: Vec<PrayerTime>,
 ) -> Result<(), String> {
-    if prayers.is_empty() || prayers.len() > 5 {
-        return Err("Expected one to five daily prayer times".into());
+    if prayers.is_empty() || prayers.len() > 7 {
+        return Err("Expected one to seven daily event times".into());
     }
     let mut entries = Vec::with_capacity(prayers.len());
     for prayer in prayers {
-        if !matches!(prayer.name.as_str(), "Fajr" | "Dhuhr" | "Asr" | "Maghrib" | "Isha") {
+        if !matches!(prayer.name.as_str(), "Fajr" | "Dhuhr" | "Asr" | "Maghrib" | "Isha" | "Sunrise" | "Qiyaam") {
             return Err("Unknown prayer name".into());
         }
         let (h, m) = prayer.time.split_once(':').ok_or("Invalid prayer time")?;
@@ -85,7 +85,7 @@ fn time_text(seconds: u32) -> String {
 // Uses the existing UI's recurring daily wall-clock schedule. Tomorrow's
 // first prayer is selected after today's last prayer.
 fn tooltip_at(prayers: &[Prayer], now: u32) -> String {
-    if let Some(next) = prayers.iter().find(|p| p.seconds > now).or_else(|| prayers.first()) {
+    if let Some(next) = prayers.iter().filter(|p| !matches!(p.name.as_str(), "Sunrise" | "Qiyaam")).find(|p| p.seconds > now).or_else(|| prayers.iter().find(|p| !matches!(p.name.as_str(), "Sunrise" | "Qiyaam"))) {
         let remaining = if next.seconds > now {
             next.seconds - now
         } else {

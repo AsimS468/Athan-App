@@ -1,7 +1,7 @@
 //! Single native audio player shared by previews and scheduled Athans.
 use rodio::{Decoder, OutputStream, OutputStreamBuilder, Sink};
 use serde::Serialize;
-use std::{fs::File, sync::{mpsc, Mutex}, thread, time::Duration};
+use std::{fs::File, io::BufReader, path::{Path, PathBuf}, process::{Command, Stdio}, sync::{mpsc, Mutex}, thread, time::Duration};
 use tauri::{AppHandle, Manager, State};
 
 #[derive(Clone, Default, Serialize)]
@@ -29,22 +29,94 @@ struct Active {
     // Keep the stream alive until the sink has finished. Drop sink first.
     sink: Sink,
     _stream: OutputStream,
+    // Keep converted audio until the player releases its file handle.
+    _decoded: Option<tempfile::TempDir>,
     id: String,
     scheduled: bool,
 }
 
-// Effects: validates the recording ID, opens the default output device and
-// starts playback using the volume saved by settings.rs.
+// Effects: finds a trusted, application-bundled FFmpeg executable. No shell or
+// filename-derived commands are used. Development and release use separate roots.
+fn ffmpeg_path(app: &AppHandle) -> Result<PathBuf, String> {
+    #[cfg(debug_assertions)]
+    let path = {
+        let _ = app;
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tools/ffmpeg.exe")
+    };
+    #[cfg(not(debug_assertions))]
+    let path = app.path().resolve("tools/ffmpeg.exe", tauri::path::BaseDirectory::Resource)
+        .map_err(|e| e.to_string())?;
+    if !path.is_file() {
+        return Err(format!("FFmpeg is required for this audio format. Missing: {}", path.display()));
+    }
+    Ok(path)
+}
+
+// Effects: converts an unsupported recording to a temporary PCM WAV. The original
+// file, library ID and user settings remain untouched. Limit fallback decoding
+// to 30 minutes, far longer than a normal Athan, to bound disk use.
+fn decode_fallback(app: &AppHandle, path: &Path) -> Result<(Decoder<BufReader<File>>, tempfile::TempDir), String> {
+    let executable = ffmpeg_path(app)?;
+    let directory = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let wav = directory.path().join("decoded.wav");
+    let mut command = Command::new(executable);
+    command.args(["-hide_banner", "-nostdin", "-loglevel", "error", "-xerror", "-protocol_whitelist", "file,pipe", "-i"])
+        .arg(path)
+        .args(["-map", "0:a:0", "-vn", "-sn", "-dn", "-t", "1801", "-c:a", "pcm_s16le", "-ar", "44100", "-ac", "2", "-f", "wav", "-y"])
+        .arg(&wav)
+        .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // CREATE_NO_WINDOW: don't flash a console when a prayer starts.
+        command.creation_flags(0x08000000);
+    }
+    let output = command.output().map_err(|e| format!("Cannot launch FFmpeg: {e}"))?;
+    if !output.status.success() {
+        return Err(format!("FFmpeg could not decode this recording: {}", String::from_utf8_lossy(&output.stderr).trim()));
+    }
+    let file = File::open(&wav).map_err(|e| e.to_string())?;
+    let length = file.metadata().map_err(|e| e.to_string())?.len();
+    if length <= 78 || length > 1800 * 44100 * 2 * 2 + 4096 {
+        return Err("Decoded audio is empty or exceeds the 30-minute fallback limit".into());
+    }
+    let source = Decoder::try_from(file).map_err(|e| format!("Cannot read decoded WAV: {e}"))?;
+    Ok((source, directory))
+}
+
+// Effects: prefer native decoding for lightweight playback. Formats not handled
+// by Rodio are decoded through FFmpeg; WMA/Opus and similar codecs take that path
+// directly to avoid an unsupported decoder accepting a container but no audio.
 fn open(app: &AppHandle, id: String, scheduled: bool) -> Result<Active, String> {
     let path = crate::audio::recording_path(app, &id)?;
-    let source = Decoder::try_from(File::open(path).map_err(|e| e.to_string())?)
-        .map_err(|e| format!("Cannot decode audio: {e}. MP3 is recommended."))?;
+    let extension = path.extension().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase();
+    let force_fallback = matches!(extension.as_str(), "wma" | "asf" | "opus" | "amr" | "ac3" | "eac3" | "au" | "ape" | "wv" | "tta" | "mpc" | "spx");
+    let native = if force_fallback { None } else {
+        let file = File::open(&path).map_err(|e| e.to_string())?;
+        // Probe a sample without consuming it from the source used for playback.
+        // Some containers can open successfully even when the decoder yields no audio.
+        match Decoder::try_from(file) {
+            Ok(mut probe) => {
+                if probe.next().is_some() {
+                    Decoder::try_from(File::open(&path).map_err(|e| e.to_string())?).ok()
+                } else { None }
+            }
+            _ => None,
+        }
+    };
+    let (source, decoded) = match native {
+        Some(source) => (source, None),
+        None => {
+            let (source, directory) = decode_fallback(app, &path)?;
+            (source, Some(directory))
+        }
+    };
     let gain = crate::settings::playback_gain(app)?;
     let stream = OutputStreamBuilder::open_default_stream().map_err(|e| e.to_string())?;
     let sink = Sink::connect_new(stream.mixer());
     sink.set_volume(gain);
     sink.append(source);
-    Ok(Active { sink, _stream: stream, id, scheduled })
+    Ok(Active { sink, _stream: stream, _decoded: decoded, id, scheduled })
 }
 
 fn toggle(active: &Active) {

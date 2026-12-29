@@ -5,9 +5,14 @@ use chrono_tz::Tz;
 use serde::Deserialize;
 use std::{collections::{HashMap, HashSet}, sync::Mutex, thread, time::Duration};
 use tauri::{AppHandle, Manager, State};
+#[cfg(not(windows))]
 use tauri_plugin_notification::NotificationExt;
 
-const PRAYERS: [&str; 5] = ["Fajr", "Dhuhr", "Asr", "Maghrib", "Isha"];
+const PRAYERS: [&str; 7] = ["Qiyaam", "Fajr", "Sunrise", "Dhuhr", "Asr", "Maghrib", "Isha"];
+
+fn event_key(prayer: &str) -> String {
+    if prayer == "Qiyaam" { "qiyam".into() } else { prayer.to_ascii_lowercase() }
+}
 const MAX_INTERVAL_MS: i64 = 10_000;
 
 #[derive(Clone, Deserialize)]
@@ -28,7 +33,7 @@ pub struct AlertState(Mutex<Option<AlertPreferences>>);
 #[tauri::command]
 pub fn set_alert_preferences(state: State<'_, AlertState>, preferences: AlertPreferences) -> Result<(), String> {
     preferences.location.timezone.parse::<Tz>().map_err(|_| "Invalid time zone for prayer alerts")?;
-    if PRAYERS.iter().any(|p| !matches!(preferences.modes.get(&p.to_ascii_lowercase()).map(String::as_str), Some("athan" | "notification" | "silent"))) {
+    if PRAYERS.iter().any(|p| !matches!(preferences.modes.get(&event_key(p)).map(String::as_str), Some("athan" | "notification" | "silent"))) {
         return Err("Invalid prayer alert mode".into());
     }
     *state.0.lock().map_err(|_| "Alert preferences unavailable")? = Some(preferences);
@@ -49,7 +54,19 @@ fn same_clock(a: &Context, b: &Context) -> bool {
 }
 
 fn selected_recording(app: &AppHandle, preferences: &AlertPreferences, prayer: &str) -> Option<String> {
-    let key = prayer.to_ascii_lowercase();
+    // Sunrise and Qiyaam are reminders, not recitations. Ignore any stale
+    // user-selected reciter for these events and never fall back to an Athan.
+    if matches!(prayer, "Sunrise" | "Qiyaam") {
+        let id = crate::audio::REMINDER_RECORDING_ID;
+        return match crate::audio::recording_path(app, id) {
+            Ok(_) => Some(id.to_owned()),
+            Err(error) => {
+                eprintln!("Fixed reminder sound unavailable: {error}");
+                None
+            }
+        };
+    }
+    let key = event_key(prayer);
     let category = if prayer == "Fajr" { "fajr" } else { "otherprayers" };
     let default = if category == "fajr" { &preferences.default_fajr_recording } else { &preferences.default_recording };
     let chosen = preferences.reciters.get(&key).filter(|id| id.as_str() != "none");
@@ -59,23 +76,61 @@ fn selected_recording(app: &AppHandle, preferences: &AlertPreferences, prayer: &
     }).cloned()
 }
 
+// Effects: one message format for both simulated and real prayer events.
+fn prayer_message(prayer: &str, target: DateTime<Utc>, tz: Tz) -> String {
+    format!("It's time for {prayer} at {}", target.with_timezone(&tz).format("%I:%M %p"))
+}
+
+// Effects: show the app's actual icon in the Windows toast content. Embed the
+// existing icon at build time and keep a stable PNG path for Notification Center.
+#[cfg(windows)]
+fn show_prayer_notification(app: &AppHandle, message: &str, with_athan: bool) -> Result<(), String> {
+    use tauri_winrt_notification::{IconCrop, Sound, Toast};
+    const ICON: &[u8] = include_bytes!("../icons/128x128.png");
+    let folder = app.path().app_cache_dir().map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+    let icon = folder.join("athan-notification.png");
+    if std::fs::read(&icon).ok().as_deref() != Some(ICON) {
+        std::fs::write(&icon, ICON).map_err(|e| e.to_string())?;
+    }
+    // Installed builds use the installer-registered AUMID. Debug builds have
+    // no registered identity by default, so Windows may label them PowerShell.
+    let app_id = if cfg!(debug_assertions) { Toast::POWERSHELL_APP_ID }
+        else { app.config().identifier.as_str() };
+    Toast::new(app_id)
+        .title(message)
+        .icon(&icon, IconCrop::Square, "Athan")
+        // Do not overlap a Windows chime with the Athan. Notification-only
+        // mode retains a short system sound.
+        .sound(if with_athan { None } else { Some(Sound::Default) })
+        .show().map_err(|e| e.to_string())
+}
+
+#[cfg(not(windows))]
+fn show_prayer_notification(app: &AppHandle, message: &str, _with_athan: bool) -> Result<(), String> {
+    app.notification().builder().title(message).show().map_err(|e| e.to_string())
+}
+
 // Effects: sends a native Windows notification, independently of audio.
 // Silent = neither; notification = toast only; athan = both.
-fn alert(app: &AppHandle, preferences: &AlertPreferences, context: &Context, prayer: &str, target: DateTime<Utc>, tz: Tz) {
-    let key = prayer.to_ascii_lowercase();
+fn alert(app: &AppHandle, preferences: &AlertPreferences, prayer: &str, target: DateTime<Utc>, tz: Tz) {
+    let key = event_key(prayer);
     let mode = preferences.modes.get(&key).map(String::as_str).unwrap_or("silent");
     if mode == "silent" { return; }
+    let mut with_athan = false;
     if mode == "athan" {
         if let Some(id) = selected_recording(app, preferences, prayer) {
-            if let Err(e) = crate::player::play_scheduled(app, id) { eprintln!("Athan audio: {e}"); }
+            match crate::player::play_scheduled(app, id) {
+                Ok(()) => with_athan = true,
+                Err(e) => eprintln!("Athan audio: {e}"),
+            }
         } else { eprintln!("No available recording for {prayer}"); }
     }
-    let title = if context.simulated { format!("Dev test: Time for {prayer}") } else { format!("Time for {prayer}") };
-    let body = format!("It is time for the {prayer} prayer ({}).", target.with_timezone(&tz).format("%I:%M %p"));
+    let message = prayer_message(prayer, target, tz);
     // Keep native toast delivery from blocking the scheduling loop.
     let app = app.clone();
     thread::spawn(move || {
-        if let Err(e) = app.notification().builder().title(title).body(body).show() {
+        if let Err(e) = show_prayer_notification(&app, &message, with_athan) {
             eprintln!("Athan notification: {e}");
         }
     });
@@ -108,7 +163,7 @@ pub fn start(app: &AppHandle) {
                                         let Ok(target) = runtime::prayer_at(&app, &current, day, prayer) else { continue; };
                                         if crossed(last.now_ms, current.now_ms, target.timestamp_millis()) {
                                             let fired = if current.simulated { &mut dev_fired } else { &mut real_fired };
-                                            if fired.insert((day, prayer)) { alert(&app, &preferences, &current, prayer, target, tz); }
+                                            if fired.insert((day, prayer)) { alert(&app, &preferences, prayer, target, tz); }
                                         }
                                     }
                                 }
@@ -133,6 +188,14 @@ mod tests {
         assert!(!crossed(1000, 1200, 1000));
         assert!(!crossed(1200, 900, 1000));
         assert!(!crossed(0, 60_000, 1000));
+    }
+    #[test]
+    fn notification_uses_exact_requested_text() {
+        let target = DateTime::parse_from_rfc3339("2026-12-28T11:24:00Z").unwrap().with_timezone(&Utc);
+        let tz: Tz = "America/Toronto".parse().unwrap();
+        assert_eq!(prayer_message("Fajr", target, tz), "It's time for Fajr at 06:24 AM");
+        assert_eq!(event_key("Qiyaam"), "qiyam");
+        assert_eq!(event_key("Sunrise"), "sunrise");
     }
     #[test]
     fn normal_and_simulated_dedup_are_independent() {

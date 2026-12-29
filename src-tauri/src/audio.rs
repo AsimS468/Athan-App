@@ -9,6 +9,9 @@ use tauri::{
 };
 
 const MAX_AUDIO_BYTES: u64 = 50 * 1024 * 1024;
+// This bundled reminder is deliberately not part of the editable recording library.
+pub(crate) const REMINDER_RECORDING_ID: &str = "bundled/othersounds/digital_clock_triple_beep.mp3";
+
 const CATEGORIES: [&str; 4] = ["fajr", "otherprayers", "dua", "bismillah"];
 
 #[derive(serde::Serialize)]
@@ -52,7 +55,7 @@ fn supported_audio(filename: &str) -> bool {
             .and_then(|value| value.to_str())
             .map(str::to_ascii_lowercase)
             .as_deref(),
-        Some("mp3" | "wav" | "ogg" | "m4a" | "aac" | "flac" | "wma")
+        Some("mp3" | "wav" | "ogg" | "oga" | "opus" | "m4a" | "m4b" | "aac" | "flac" | "wma" | "asf" | "aif" | "aiff" | "aifc" | "alac" | "caf" | "mka" | "mp2" | "mp1" | "amr" | "ac3" | "eac3" | "au" | "ape" | "wv" | "tta" | "mpc" | "spx" | "m4r" | "webm" | "mp4")
     )
 }
 
@@ -203,7 +206,10 @@ pub(crate) fn recording_path(app: &AppHandle, id: &str) -> Result<PathBuf, Strin
     let source = parts.next().ok_or("Invalid recording ID")?;
     let category = parts.next().ok_or("Invalid recording ID")?;
     let filename = parts.next().ok_or("Invalid recording ID")?;
-    if !CATEGORIES.contains(&category) || !valid_filename(filename) {
+    // Permit exactly the fixed bundled reminder, never custom othersounds files.
+    if (!CATEGORIES.contains(&category) && id != REMINDER_RECORDING_ID)
+        || !valid_filename(filename)
+    {
         return Err("Invalid recording ID".into());
     }
     let root = match source {
