@@ -1,0 +1,36 @@
+/* Shared selector: compact, readable and scoped to Settings / first-run setup. */
+.city-picker{font-family:"Dubai",sans-serif;display:flex;flex-direction:column;gap:9px;min-width:0;color:inherit;--city-gold:var(--gold,#e1bc76)}
+.city-picker :is(input,select,button){font:inherit;color:inherit}
+.city-current,.city-selected{color:var(--city-gold);font-size:14px;font-weight:600;margin:0;overflow-wrap:anywhere}
+.city-search-fields,.city-details{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px 12px;align-items:end}
+.city-field{display:flex;flex-direction:column;gap:4px;min-width:0;font-size:12px;color:#c4c0b0}
+.city-field :is(input,select){width:100%;min-width:0;min-height:33px;padding:6px 9px;border:0;border-radius:7px;background:#25251e;color:#f0e9d6;font-size:13px;outline-offset:2px}
+.city-field :is(input,select):focus-visible,.city-picker button:focus-visible{outline:2px solid var(--city-gold);outline-offset:2px}
+.city-search-input{display:flex;align-items:center;background:#25251e;border-radius:7px;min-width:0;overflow:hidden}
+.city-search-input input{background:none;flex:1;width:0}
+.city-chevron{background:none;border:0;color:var(--city-gold)!important;padding:4px 9px;flex:none;cursor:pointer}
+.city-results{max-height:178px;overflow:auto;background:#1b1c16;border-radius:7px;scrollbar-width:thin;padding:3px 5px;overscroll-behavior:contain}
+.city-letter{font-size:11px;letter-spacing:1px;color:var(--city-gold);padding:4px 9px 2px;position:sticky;top:0;background:#1b1c16;z-index:1}
+.city-option{display:flex;flex-direction:column;align-items:flex-start;text-align:left;gap:1px;width:100%;padding:6px 9px;border:0;background:transparent;border-radius:5px;cursor:pointer}
+.city-option strong{font-size:13px;font-weight:600;overflow-wrap:anywhere}.city-option small{font-size:11px;color:#bcb8aa;overflow-wrap:anywhere}
+.city-option:hover,.city-option.active{background:#3c3322;color:var(--city-gold)}
+.city-more,.city-link{font-size:12px!important;background:none;border:0;color:var(--city-gold)!important;cursor:pointer;text-align:left;align-self:flex-start;padding:5px 0}
+.city-more{padding:8px 9px;width:100%}.city-link:hover,.city-more:hover{text-decoration:underline}
+.city-edit{display:flex;flex-direction:column;gap:9px;padding-top:4px}.city-actions{display:flex;justify-content:flex-end;align-items:center;gap:12px}
+.city-apply{font-size:12px!important;border:0;border-radius:7px;background:var(--city-gold);color:#25221a!important;padding:8px 14px;cursor:pointer;font-weight:600!important}
+.city-message{font-size:11px!important;color:#bcb8aa!important;line-height:1.4;margin:0}.city-error{color:#f4a8a0!important;font-size:12px!important;margin:0;overflow-wrap:anywhere}
+.city-picker :disabled{opacity:.5;cursor:default}
+@media(max-width:420px){.city-search-fields,.city-details{grid-template-columns:1fr}}
+
+.city-alphabet{display:flex;flex-wrap:wrap;gap:2px}.city-alphabet button{border:0;background:transparent;padding:2px 5px;border-radius:4px;font-size:11px;cursor:pointer;color:#c4c0b0}.city-alphabet button[aria-pressed="true"],.city-alphabet button:hover{background:#413622;color:var(--city-gold)}
+/* Keep the setup footer reachable in the fixed 750×500 window while the
+   city list or manual editor scrolls within the existing content area. */
+.setup-shell:has(.city-picker){height:100dvh;min-height:0}
+.setup-shell:has(.city-picker) .setup-main{min-height:0}
+.setup-shell:has(.city-picker) .setup-content{min-height:0;overflow:auto}
+
+/* Two equal, low-profile location source controls. */
+.city-source-options{display:flex;flex-wrap:wrap;gap:7px}
+.city-source-options button{flex:1;min-width:115px;cursor:pointer;border:0;border-radius:7px;background:#25251e;padding:8px 10px;font-size:12px;font-weight:600}
+.city-source-options button[aria-pressed="true"]{background:#4a3b24;color:var(--city-gold)}
+.city-source-options button:hover:not(:disabled){background:#514329;color:var(--city-gold)}

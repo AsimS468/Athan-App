@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import regions from "./zones.json";
+import { systemTimeZone } from "../location/device-location.mjs";
+import LocationPicker from "../location/LocationPicker.jsx";
 import "./onboarding.css";
 import "./setup-transition.css";
 
@@ -10,11 +11,7 @@ const ENTER_MS = 420;
 const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 const STEPS = ["Welcome", "Notifications", "Location & time", "Calculation", "Juristic method", "Startup & audio", "Ready"];
-const countryNames = new Intl.DisplayNames(["en"], { type: "region" });
-const countryOptions = regions.countries
-  .map((code) => ({ code, name: countryNames.of(code) }))
-  .sort((a, b) => a.name.localeCompare(b.name));
-const systemZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+
 
 // Recommendations only: not astronomical calculations or legal/religious rulings.
 export function recommendedMethod(code) {
@@ -50,72 +47,22 @@ function Field({ name, children, wide = false }) {
 }
 
 function initial(defaults) {
-  const timezone = systemZone();
-  const countryCode = regions.zones[timezone] || "";
+  const timezone = systemTimeZone();
+  const countryCode = "";
   return {
     ...defaults,
     timezone,
     countryCode,
     city: "",
     province: "",
-    country: countryCode ? countryNames.of(countryCode) : "",
+    regionShort: "",
+    country: "",
+    locationSource: "manual",
     latitude: "",
     longitude: "",
     method: recommendedMethod(countryCode),
     notificationsEnabled: true,
-    useDeviceTimezone: true,
-  };
-}
-
-function placeNameFromAddress(address = {}) {
-  return (
-    address.city ||
-    address.town ||
-    address.village ||
-    address.municipality ||
-    address.hamlet ||
-    address.suburb ||
-    ""
-  );
-}
-
-function regionNameFromAddress(address = {}) {
-  return (
-    address.state ||
-    address.province ||
-    address.region ||
-    address.state_district ||
-    address.county ||
-    ""
-  );
-}
-
-async function reverseGeocode(lat, lon) {
-  const url = new URL("https://nominatim.openstreetmap.org/reverse");
-  url.searchParams.set("format", "jsonv2");
-  url.searchParams.set("lat", String(lat));
-  url.searchParams.set("lon", String(lon));
-  url.searchParams.set("zoom", "10");
-  url.searchParams.set("addressdetails", "1");
-
-  const response = await fetch(url.toString(), {
-    headers: {
-      Accept: "application/json",
-    },
-  });
-
-  if (!response.ok) {
-    throw new Error(`Reverse geocoding failed (${response.status})`);
-  }
-
-  const data = await response.json();
-  const address = data.address || {};
-  const code = (address.country_code || "").toUpperCase();
-  return {
-    city: placeNameFromAddress(address),
-    province: regionNameFromAddress(address),
-    country: address.country || (code ? countryNames.of(code) : ""),
-    countryCode: code,
+    useDeviceTimezone: false,
   };
 }
 
@@ -174,75 +121,9 @@ export default function Onboarding({ defaults, methods, icon, onComplete }) {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
-  const computerDateTime = useMemo(() => new Date().toLocaleString(), []);
+  const [locationPending, setLocationPending] = useState(false);
 
   const set = (key, value) => setDraft((old) => ({ ...old, [key]: value }));
-
-  function chooseCountry(code) {
-    setDraft((old) => ({
-      ...old,
-      countryCode: code,
-      country: code ? countryNames.of(code) : "",
-      method: recommendedMethod(code),
-    }));
-  }
-
-  function useDevice() {
-    setBusy(true);
-    setError("");
-    setMessage("");
-
-    if (!navigator.geolocation) {
-      setError("Device location is unavailable. Enter your coordinates manually.");
-      setBusy(false);
-      return;
-    }
-
-    navigator.geolocation.getCurrentPosition(
-      async ({ coords }) => {
-        try {
-          const timezone = systemZone();
-          const geo = await reverseGeocode(coords.latitude, coords.longitude);
-          const fallbackCode = regions.zones[timezone] || geo.countryCode || "";
-          const finalCode = geo.countryCode || fallbackCode;
-          setDraft((old) => ({
-            ...old,
-            latitude: coords.latitude.toFixed(5),
-            longitude: coords.longitude.toFixed(5),
-            timezone,
-            useDeviceTimezone: true,
-            city: geo.city || old.city,
-            province: geo.province || old.province,
-            countryCode: finalCode || old.countryCode,
-            country: geo.country || (finalCode ? countryNames.of(finalCode) : old.country),
-            method: recommendedMethod(finalCode || old.countryCode),
-          }));
-          setMessage("Location filled from your device. Review the city, province or state, and country before continuing.");
-        } catch {
-          const timezone = systemZone();
-          const code = regions.zones[timezone] || "";
-          setDraft((old) => ({
-            ...old,
-            latitude: coords.latitude.toFixed(5),
-            longitude: coords.longitude.toFixed(5),
-            timezone,
-            useDeviceTimezone: true,
-            countryCode: code || old.countryCode,
-            country: code ? countryNames.of(code) : old.country,
-            method: recommendedMethod(code || old.countryCode),
-          }));
-          setMessage("Coordinates were received, but the place name could not be filled automatically. Please confirm the city, province or state, and country.");
-        } finally {
-          setBusy(false);
-        }
-      },
-      (e) => {
-        setError(`Could not get device location: ${e.message}. Enter the details manually or allow location in Windows settings.`);
-        setBusy(false);
-      },
-      { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
-    );
-  }
 
   function validLocation() {
     const lat = Number(draft.latitude);
@@ -251,7 +132,6 @@ export default function Onboarding({ defaults, methods, icon, onComplete }) {
       !draft.countryCode ||
       !draft.country.trim() ||
       !draft.city.trim() ||
-      !draft.province.trim() ||
       !draft.latitude.trim() ||
       !draft.longitude.trim() ||
       !Number.isFinite(lat) ||
@@ -287,8 +167,8 @@ export default function Onboarding({ defaults, methods, icon, onComplete }) {
     if (navigationLock.current || saveLock.current || busy || greeting) return;
     setError("");
     setMessage("");
-    if (step === 2 && !validLocation()) {
-      setError("Enter a valid city, province or state, country, coordinates, and IANA time zone.");
+    if (step === 2 && (locationPending || !validLocation())) {
+      setError("Detect your device location or choose a city, then click Use this location.");
       return;
     }
     if (step < STEPS.length - 1) {
@@ -391,49 +271,8 @@ export default function Onboarding({ defaults, methods, icon, onComplete }) {
           {step === 2 && (
             <>
               <h1>Location &amp; time</h1>
-              <p>
-                Use your current device location or enter the details manually. Athan should know your city,
-                province or state, country, coordinates, and time zone before calculations are added.
-              </p>
-              <button className="setup-secondary" onClick={useDevice} disabled={busy}>
-                {busy ? "Getting location…" : "Use current device location"}
-              </button>
-              <div className="setup-grid">
-                <Field name="Country / region">
-                  <select value={draft.countryCode} onChange={(e) => chooseCountry(e.target.value)}>
-                    <option value="">Choose country</option>
-                    {countryOptions.map((c) => (
-                      <option key={c.code} value={c.code}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </select>
-                </Field>
-                <Field name="Country name">
-                  <input value={draft.country} onChange={(e) => set("country", e.target.value)} placeholder="Canada" />
-                </Field>
-                <Field name="City">
-                  <input value={draft.city} onChange={(e) => set("city", e.target.value)} placeholder="Mississauga" />
-                </Field>
-                <Field name="Province / territory / state">
-                  <input value={draft.province} onChange={(e) => set("province", e.target.value)} placeholder="Ontario" />
-                </Field>
-                <Field name="Latitude">
-                  <input type="number" step="any" min="-90" max="90" value={draft.latitude} onChange={(e) => set("latitude", e.target.value)} />
-                </Field>
-                <Field name="Longitude">
-                  <input type="number" step="any" min="-180" max="180" value={draft.longitude} onChange={(e) => set("longitude", e.target.value)} />
-                </Field>
-                <Field name="IANA time zone" wide>
-                  <input value={draft.timezone} onChange={(e) => setDraft((old) => ({ ...old, timezone: e.target.value, useDeviceTimezone: false }))} />
-                </Field>
-              </div>
-              <div className="setup-inline-actions">
-                <button className="setup-secondary" onClick={() => setDraft((old) => ({ ...old, timezone: systemZone(), useDeviceTimezone: true }))}>
-                  Use computer time zone
-                </button>
-                <p className="setup-small">Current computer date and time: {computerDateTime}. Athan reads the system clock; no separate permission is needed.</p>
-              </div>
+              <p>Use your computer’s current location or choose a city from the offline list. Confirm your coordinates and time zone before continuing.</p>
+              <LocationPicker value={draft} disabled={busy || !!motion} onPendingChange={setLocationPending} onApply={location => { setDraft(old => ({ ...old, ...location, method: recommendedMethod(location.countryCode) })); setError(""); }} />
             </>
           )}
 
@@ -498,7 +337,7 @@ export default function Onboarding({ defaults, methods, icon, onComplete }) {
               <p>Review your settings and start Athan.</p>
               <dl className="setup-summary">
                 {[
-                  ["Location", `${draft.city}, ${draft.province}, ${draft.country}`],
+                  ["Location", [draft.city, draft.province, draft.country].filter(Boolean).join(", ")],
                   ["Time zone", draft.timezone],
                   ["Calculation", draft.method],
                   ["Juristic method", draft.madhab],

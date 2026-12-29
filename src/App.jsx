@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import "./App.css";
 import Onboarding from "./onboarding/Onboarding.jsx";
+import LocationPicker from "./location/LocationPicker.jsx";
+import { systemTimeZone } from "./location/device-location.mjs";
 import appIcon from "./assets/athan-icon.png";
 
 // Optional Vite extension. A missing dev directory produces an empty glob.
@@ -263,13 +265,17 @@ const NAV = [
   },
 ];
 const DEFAULTS = {
-  city: "Mississauga",
-  country: "Canada",
-  latitude: "43.5890",
-  longitude: "-79.6441",
-  timezone: "America/Toronto",
+  city: "",
+  province: "",
+  regionShort: "",
+  countryCode: "",
+  country: "",
+  latitude: "",
+  longitude: "",
+  timezone: systemTimeZone(),
+  locationSource: "manual",
   automaticTime: true,
-  method: METHODS[0],
+  method: "Muslim World League",
   madhab: "Standard",
   highLatitude: "Middle of the night",
   fajrAngle: 15,
@@ -306,6 +312,9 @@ function loadSettings() {
     return {
       ...DEFAULTS,
       ...saved,
+      province: saved.province ?? "",
+      regionShort: saved.regionShort ?? "",
+      countryCode: saved.countryCode ?? "",
       tray: true,
       // Upgrade the old empty defaults once, without replacing chosen recordings.
       audioDefaultsVersion: DEFAULTS.audioDefaultsVersion,
@@ -1194,12 +1203,10 @@ function MainApp({ setupEntrance = false }) {
                     <Icon name="pin" size={20} />
                     <span>
                       {settings.city || "Choose location"}
-                      {settings.city === "Mississauga" &&
-                      settings.country === "Canada"
-                        ? ", ON"
-                        : settings.country
-                          ? `, ${settings.country}`
-                          : ""}
+                      {(() => {
+                        const suffix = dev.context ? settings.country : (settings.regionShort || settings.province || settings.country);
+                        return suffix ? `, ${suffix}` : "";
+                      })()}
                     </span>
                   </button>
                   <span className="vertical-rule" />
@@ -1317,59 +1324,13 @@ function MainApp({ setupEntrance = false }) {
                 <h2>Your location</h2>
                 {dev.context && <p className="muted">Dev Mode is active. These fields edit your normal saved location; the simulated location is controlled in the Dev window.</p>}
                 <p className="muted">
-                  The saved coordinates determine the Qiblah direction. Prayer
-                  calculations will use these values when Rust is connected.
+                  Use your computer’s location or choose a city anywhere in the world.
+                  The saved coordinates determine the Qiblah direction and will be used for prayer calculations.
                 </p>
-                <div className="fields-grid">
-                  <Field label="City">
-                    <input
-                      value={savedSettings.city}
-                      onChange={(e) => update("city", e.target.value)}
-                    />
-                  </Field>
-                  <Field label="Country">
-                    <input
-                      value={savedSettings.country}
-                      onChange={(e) => update("country", e.target.value)}
-                    />
-                  </Field>
-                  <Field label="Latitude">
-                    <input
-                      type="number"
-                      min="-90"
-                      max="90"
-                      step="any"
-                      value={savedSettings.latitude}
-                      onChange={(e) => update("latitude", e.target.value)}
-                    />
-                  </Field>
-                  <Field label="Longitude">
-                    <input
-                      type="number"
-                      min="-180"
-                      max="180"
-                      step="any"
-                      value={savedSettings.longitude}
-                      onChange={(e) => update("longitude", e.target.value)}
-                    />
-                  </Field>
-                  <Field label="IANA time zone">
-                    <input
-                      value={savedSettings.timezone}
-                      onChange={(e) => setSettings(old=>({...old,timezone:e.target.value,useDeviceTimezone:false}))}
-                      placeholder="America/Toronto"
-                    />
-                  </Field>
-                </div>
-                <button
-                  className="secondary-button"
-                  onClick={() => {
-                    setSettings(old=>({...old,timezone:Intl.DateTimeFormat().resolvedOptions().timeZone,useDeviceTimezone:true}));
-                    setNotice("Computer time zone saved.");
-                  }}
-                >
-                  <Icon name="globe" size={17} /> Use computer time zone
-                </button>
+                <LocationPicker value={savedSettings} onApply={location => {
+                  setSettings(old => ({ ...old, ...location }));
+                  setNotice("Location saved.");
+                }} />
                 <SettingRow
                   title="Automatic daylight saving"
                   description="Preference for the future calculation engine."
