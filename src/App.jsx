@@ -4,6 +4,7 @@ import "./App.css";
 import Onboarding from "./onboarding/Onboarding.jsx";
 import LocationPicker from "./location/LocationPicker.jsx";
 import { systemTimeZone } from "./location/device-location.mjs";
+import { HIJRI_METHODS, hijriAt, formatHijri, hijriSourceLabel, normalizeHijriOffset } from "./calendar/hijri.mjs";
 import appIcon from "./assets/athan-icon.png";
 
 // Optional Vite extension. A missing dev directory produces an empty glob.
@@ -303,6 +304,8 @@ const DEFAULTS = {
   tray: true,
   miniWindow: false,
   hour24: false,
+  hijriMethod: "legacy",
+  hijriOffset: 0,
 };
 function loadSettings() {
   try {
@@ -312,6 +315,8 @@ function loadSettings() {
     return {
       ...DEFAULTS,
       ...saved,
+      hijriMethod: HIJRI_METHODS.some(m => m.value === saved.hijriMethod) ? saved.hijriMethod : DEFAULTS.hijriMethod,
+      hijriOffset: normalizeHijriOffset(saved.hijriOffset),
       province: saved.province ?? "",
       regionShort: saved.regionShort ?? "",
       countryCode: saved.countryCode ?? "",
@@ -937,6 +942,8 @@ function MainApp({ setupEntrance = false }) {
       return new Intl.DateTimeFormat(locale, options).format(now);
     }
   };
+  let hijriDate;
+  try { hijriDate = hijriAt(now, settings.timezone, settings.hijriMethod, settings.hijriOffset); } catch { hijriDate = null; }
   const bearing = qiblahBearing(settings.latitude, settings.longitude);
   let dateLabel;
   try {
@@ -1228,12 +1235,9 @@ function MainApp({ setupEntrance = false }) {
                     year: "numeric",
                   })}
                 </div>
-                <div className="date-line">
+                <div className="date-line" title={hijriDate ? `${hijriSourceLabel(hijriDate.source)} — estimated; adjust in Location & time settings` : "Hijri date unavailable"}>
                   <Icon name="moon" size={18} />
-                  {formatDate(
-                    { day: "numeric", month: "long", year: "numeric" },
-                    "en-u-ca-islamic-civil",
-                  )}
+                  {hijriDate ? formatHijri(hijriDate) : "Hijri date unavailable"}
                 </div>
               </section>
             </div>
@@ -1351,6 +1355,14 @@ function MainApp({ setupEntrance = false }) {
                     onChange={(v) => update("hour24", v)}
                   />
                 </SettingRow>
+                <h2>Hijri calendar</h2>
+                <SettingRow title="Calendar method" description="Original Athan uses its published Makkah dates for 1435–1450 AH, then Umm al-Qura outside that range.">
+                  <Select label="Hijri calendar method" value={savedSettings.hijriMethod} options={HIJRI_METHODS} onChange={v => update("hijriMethod", v)} />
+                </SettingRow>
+                <SettingRow title="Adjust Hijri date" description="Match your local moon-sighting announcement. Only changes the Hijri date.">
+                  <Select label="Hijri date adjustment" value={String(savedSettings.hijriOffset)} onChange={v => update("hijriOffset", normalizeHijriOffset(v))} options={[-2,-1,0,1,2].map(n => ({ value: String(n), label: n === 0 ? "No adjustment" : `${n > 0 ? "+" : ""}${n} day${Math.abs(n) === 1 ? "" : "s"}` }))} />
+                </SettingRow>
+                <p className="muted">{hijriDate ? `${formatHijri(hijriDate)} · ${hijriSourceLabel(hijriDate.source)}` : "Hijri date unavailable"}. Calculated dates may differ from local moon sightings.</p>
               </section>
             )}
             {page === "calculation" && (
