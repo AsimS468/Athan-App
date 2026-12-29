@@ -246,7 +246,7 @@ const NAV = [
   },
   {
     id: "audio",
-    title: "Audio & dua",
+    title: "Audio",
     icon: "volume",
   },
   {
@@ -289,7 +289,7 @@ const DEFAULTS = {
   audioDefaultsVersion: 1,
   volume: 50,
   dua: true,
-  duaRecording: "none",
+  bismillah: true,
   autoStart: false,
   tray: true,
   miniWindow: false,
@@ -846,7 +846,9 @@ function MainApp() {
     });
   }, [savedSettings.timezone]);
   // Send saved NORMAL settings, never developer overrides, to the background scheduler.
+  // Wait for the persisted volume to load before the one-time startup sound.
   useEffect(() => {
+    if (!volumeReady) return;
     const preferences = {
       location: Object.fromEntries(["city", "country", "latitude", "longitude", "timezone"].map(
         (key) => [key, String(savedSettings[key] ?? "")]
@@ -855,6 +857,8 @@ function MainApp() {
       reciters: savedSettings.reciters,
       defaultRecording: savedSettings.defaultRecording,
       defaultFajrRecording: savedSettings.defaultFajrRecording,
+      dua: savedSettings.dua,
+      bismillah: savedSettings.bismillah,
     };
     alertQueue.current = alertQueue.current.then(async () => {
       try { await invoke("set_alert_preferences", { preferences }); }
@@ -862,7 +866,8 @@ function MainApp() {
     });
   }, [savedSettings.city, savedSettings.country, savedSettings.latitude,
       savedSettings.longitude, savedSettings.timezone, savedSettings.modes,
-      savedSettings.reciters, savedSettings.defaultRecording, savedSettings.defaultFajrRecording]);
+      savedSettings.reciters, savedSettings.defaultRecording, savedSettings.defaultFajrRecording,
+      savedSettings.dua, savedSettings.bismillah, volumeReady]);
 
   const secondsNow = previewClock(now, settings.timezone);
   const secondsFor = (p) => {
@@ -1511,6 +1516,19 @@ function MainApp() {
                       options={recordingOptions("otherprayers")} />
                   </Field>
                 </section>
+                <section className="panel settings-panel">
+                  <h2>Dua &amp; Bismillah</h2>
+                  <SettingRow title="Bismillah on startup"
+                    description="Play Bismillah once when Athan starts, not when reopening its window.">
+                    <Toggle label="Bismillah on startup" checked={settings.bismillah}
+                      onChange={(v) => update("bismillah", v)} />
+                  </SettingRow>
+                  <SettingRow title="Dua after Athan"
+                    description="Play the dua after a scheduled Athan finishes. Excludes Sunrise, Qiyaam and notification-only or silent alerts.">
+                    <Toggle label="Dua after Athan" checked={settings.dua}
+                      onChange={(v) => update("dua", v)} />
+                  </SettingRow>
+                </section>
                 {[["fajr", "Fajr recordings"], ["otherprayers", "Other prayer recordings"]].map(([category, title]) => (
                   <section className="panel settings-panel" key={category}>
                     <h2>{title} ({categoryRecordings(category).length})</h2>
@@ -1529,7 +1547,7 @@ function MainApp() {
                 ))}
                 <section className="panel settings-panel">
                   <h2>Recitation per prayer</h2>
-                  <p className="muted">Override the default recording for each of the five prayers. Sunrise and Qiyaam use the fixed digital clock beep instead.</p>
+                  <p className="muted">Override the default recording for each of the five prayers.</p>
                   {PRAYERS.map((p) => (
                     <SettingRow key={p.id} title={p.name}>
                       <Select label={`${p.name} recitation`}
@@ -1538,9 +1556,6 @@ function MainApp() {
                         options={recordingOptions(categoryFor(p.id), "Use default")} />
                     </SettingRow>
                   ))}
-                  <SettingRow title="Sunrise & Qiyaam" description="Built-in triple beep; cannot be changed.">
-                    <span className="gold-text">Fixed sound</span>
-                  </SettingRow>
                 </section>
               </>
             )}
@@ -1592,24 +1607,6 @@ function MainApp() {
                     volumeSaveState === "error" ? "Volume is not saved to disk. Try changing it again." :
                     "Volume saved to disk."}
                 </p>
-                <SettingRow
-                  title="Dua after Athan"
-                  description="Enable automatic dua playback when backend is added."
-                >
-                  <Toggle
-                    label="Dua after Athan"
-                    checked={settings.dua}
-                    onChange={(v) => update("dua", v)}
-                  />
-                </SettingRow>
-                <Field label="Dua recording">
-                  <Select
-                    label="Dua recording"
-                    value={validSelection("dua", settings.duaRecording)}
-                    onChange={(v) => update("duaRecording", v)}
-                    options={recordingOptions("dua")}
-                  />
-                </Field>
                 <button
                   className="secondary-button"
                   onClick={() => navigate("recitations")}

@@ -16,7 +16,8 @@ pub struct PlaybackStatus {
 enum Action {
     Preview(String),
     Toggle(Option<String>),
-    Scheduled(String),
+    Scheduled(String, String),
+    Startup(String),
     Stop,
 }
 
@@ -33,6 +34,7 @@ struct Active {
     _decoded: Option<tempfile::TempDir>,
     id: String,
     scheduled: bool,
+    dua_after_prayer: Option<String>,
 }
 
 // Effects: finds a trusted, application-bundled FFmpeg executable. No shell or
@@ -116,7 +118,7 @@ fn open(app: &AppHandle, id: String, scheduled: bool) -> Result<Active, String> 
     let sink = Sink::connect_new(stream.mixer());
     sink.set_volume(gain);
     sink.append(source);
-    Ok(Active { sink, _stream: stream, _decoded: decoded, id, scheduled })
+    Ok(Active { sink, _stream: stream, _decoded: decoded, id, scheduled, dua_after_prayer: None })
 }
 
 fn toggle(active: &Active) {
@@ -129,32 +131,55 @@ fn worker(app: AppHandle, receiver: mpsc::Receiver<Action>) {
     let mut active: Option<Active> = None;
     let mut error = None;
     loop {
-        if active.as_ref().is_some_and(|a| a.sink.empty()) { active = None; }
-        match receiver.recv_timeout(Duration::from_millis(200)) {
+        // Handle explicit control actions before natural completion so a Stop
+        // or replacement cancels any pending dua instead of starting it.
+        match receiver.recv_timeout(Duration::from_millis(100)) {
             Ok(action) => {
                 error = None;
                 let next = match action {
                     Action::Stop => { active = None; None }
-                    Action::Scheduled(id) => Some((id, true)),
+                    Action::Scheduled(id, prayer) => Some((id, true, Some(prayer))),
+                    Action::Startup(id) => {
+                        // Startup audio must never interrupt a scheduled prayer or preview.
+                        if active.is_none() { Some((id, false, None)) } else { None }
+                    }
                     Action::Preview(id) => {
-                        if let Some(a) = active.as_ref().filter(|a| a.id == id) {
+                        if let Some(a) = active.as_ref().filter(|a| a.id == id && !a.sink.empty()) {
                             toggle(a); None
-                        } else { Some((id, false)) }
+                        } else { Some((id, false, None)) }
                     }
                     Action::Toggle(id) => {
-                        if let Some(a) = &active { toggle(a); None }
-                        else { id.map(|id| (id, false)) }
+                        if let Some(a) = active.as_ref().filter(|a| !a.sink.empty()) { toggle(a); None }
+                        else { id.map(|id| (id, false, None)) }
                     }
                 };
-                if let Some((id, scheduled)) = next {
+                if let Some((id, scheduled, prayer)) = next {
                     active = None;
                     match open(&app, id, scheduled) {
-                        Ok(a) => active = Some(a),
+                        Ok(mut a) => {
+                            a.dua_after_prayer = prayer;
+                            active = Some(a);
+                        }
                         Err(e) => { eprintln!("Athan audio: {e}"); error = Some(e); }
                     }
                 }
             }
-            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                // A naturally completed track is the only source of a dua.
+                // Drop the old stream and file handles before opening the next one.
+                if active.as_ref().is_some_and(|a| a.sink.empty()) {
+                    let prayer = active.take().and_then(|a| a.dua_after_prayer);
+                    if let Some(prayer) = prayer {
+                        if crate::scheduler::should_play_dua(&app, &prayer) {
+                            match crate::audio::devotional_recording(&app, "dua")
+                                .and_then(|id| open(&app, id, true)) {
+                                Ok(a) => active = Some(a),
+                                Err(e) => { eprintln!("Dua audio: {e}"); error = Some(e); }
+                            }
+                        }
+                    }
+                }
+            }
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
         }
         if let Some(a) = &active {
@@ -180,8 +205,14 @@ pub fn start(app: &AppHandle) {
     thread::spawn(move || worker(app, receiver));
 }
 
-pub fn play_scheduled(app: &AppHandle, id: String) -> Result<(), String> {
-    app.state::<PlayerState>().sender.send(Action::Scheduled(id)).map_err(|e| e.to_string())
+pub fn play_scheduled(app: &AppHandle, id: String, prayer: &str) -> Result<(), String> {
+    app.state::<PlayerState>().sender.send(Action::Scheduled(id, prayer.to_owned())).map_err(|e| e.to_string())
+}
+
+// Effects: enqueue the one-time startup clip on the same native player.
+pub fn play_startup(app: &AppHandle) -> Result<(), String> {
+    let id = crate::audio::devotional_recording(app, "bismillah")?;
+    app.state::<PlayerState>().sender.send(Action::Startup(id)).map_err(|e| e.to_string())
 }
 
 #[tauri::command]

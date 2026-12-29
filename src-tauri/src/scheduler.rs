@@ -23,7 +23,13 @@ pub struct AlertPreferences {
     reciters: HashMap<String, String>,
     default_recording: String,
     default_fajr_recording: String,
+    #[serde(default = "enabled_by_default")]
+    dua: bool,
+    #[serde(default = "enabled_by_default")]
+    bismillah: bool,
 }
+
+fn enabled_by_default() -> bool { true }
 
 #[derive(Default)]
 pub struct AlertState(Mutex<Option<AlertPreferences>>);
@@ -31,13 +37,35 @@ pub struct AlertState(Mutex<Option<AlertPreferences>>);
 // Effects: stores normal preferences in native memory. Never sends simulated
 // location into normal settings. React persists these preferences as before.
 #[tauri::command]
-pub fn set_alert_preferences(state: State<'_, AlertState>, preferences: AlertPreferences) -> Result<(), String> {
+pub fn set_alert_preferences(app: AppHandle, state: State<'_, AlertState>, preferences: AlertPreferences) -> Result<(), String> {
     preferences.location.timezone.parse::<Tz>().map_err(|_| "Invalid time zone for prayer alerts")?;
     if PRAYERS.iter().any(|p| !matches!(preferences.modes.get(&event_key(p)).map(String::as_str), Some("athan" | "notification" | "silent"))) {
         return Err("Invalid prayer alert mode".into());
     }
-    *state.0.lock().map_err(|_| "Alert preferences unavailable")? = Some(preferences);
+    let mut saved = state.0.lock().map_err(|_| "Alert preferences unavailable")?;
+    let startup = saved.is_none() && preferences.bismillah;
+    *saved = Some(preferences);
+    drop(saved);
+    // Only the first successful preference sync of this process can play startup audio.
+    // A webview refresh or tray restore must not play it again.
+    if startup {
+        if let Err(e) = crate::player::play_startup(&app) {
+            eprintln!("Bismillah: {e}");
+        }
+    }
     Ok(())
+}
+
+// Effects: use the current preferences at natural Athan completion. A disabled
+// prayer, notification-only prayer, or either reminder never receives dua.
+fn dua_allowed(dua: bool, mode: Option<&str>, prayer: &str) -> bool {
+    dua && mode == Some("athan") && matches!(prayer, "Fajr" | "Dhuhr" | "Asr" | "Maghrib" | "Isha")
+}
+
+pub(crate) fn should_play_dua(app: &AppHandle, prayer: &str) -> bool {
+    let state = app.state::<AlertState>();
+    let Ok(saved) = state.0.lock() else { return false; };
+    saved.as_ref().is_some_and(|p| dua_allowed(p.dua, p.modes.get(&event_key(prayer)).map(String::as_str), prayer))
 }
 
 // Effects: detects a prayer crossed since the last tick. Do not replay a
@@ -120,7 +148,7 @@ fn alert(app: &AppHandle, preferences: &AlertPreferences, prayer: &str, target: 
     let mut with_athan = false;
     if mode == "athan" {
         if let Some(id) = selected_recording(app, preferences, prayer) {
-            match crate::player::play_scheduled(app, id) {
+            match crate::player::play_scheduled(app, id, prayer) {
                 Ok(()) => with_athan = true,
                 Err(e) => eprintln!("Athan audio: {e}"),
             }
@@ -181,6 +209,18 @@ pub fn start(app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn dua_requires_enabled_athan_and_obligatory_prayer() {
+        for prayer in ["Fajr", "Dhuhr", "Asr", "Maghrib", "Isha"] {
+            assert!(dua_allowed(true, Some("athan"), prayer));
+            assert!(!dua_allowed(false, Some("athan"), prayer));
+            assert!(!dua_allowed(true, Some("notification"), prayer));
+            assert!(!dua_allowed(true, Some("silent"), prayer));
+        }
+        for reminder in ["Sunrise", "Qiyaam"] {
+            assert!(!dua_allowed(true, Some("athan"), reminder));
+        }
+    }
     #[test]
     fn triggers_when_crossing_target_not_just_exact_second() {
         assert!(crossed(999, 1200, 1000));

@@ -225,6 +225,21 @@ pub(crate) fn recording_path(app: &AppHandle, id: &str) -> Result<PathBuf, Strin
     Ok(path)
 }
 
+// Effects: selects the existing bundled devotional clip, preferring MP3.
+// These are fixed recordings, not user-editable Athan selections.
+pub(crate) fn devotional_recording(app: &AppHandle, category: &str) -> Result<String, String> {
+    let stem = match category {
+        "dua" => "dua",
+        "bismillah" => "Bismillah",
+        _ => return Err("Invalid devotional recording category".into()),
+    };
+    for extension in ["mp3", "wma", "wav", "ogg", "m4a", "flac", "aac", "opus"] {
+        let id = format!("bundled/{category}/{stem}.{extension}");
+        if recording_path(app, &id).is_ok() { return Ok(id); }
+    }
+    Err(format!("Missing bundled {category} recording: sounds/{category}/{stem}.mp3 (or WMA)"))
+}
+
 // Retain the previous IPC command for compatibility.
 #[tauri::command]
 pub fn read_recording(app: AppHandle, id: String) -> Result<Response, String> {
