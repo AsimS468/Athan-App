@@ -197,9 +197,8 @@ pub fn import_athan(app: AppHandle, request: Request<'_>) -> Result<String, Stri
     Err("Too many files with the same name".into())
 }
 
-// Effects: reads one known audio file for preview. No arbitrary path access.
-#[tauri::command]
-pub fn read_recording(app: AppHandle, id: String) -> Result<Response, String> {
+// Effects: resolve and validate a library ID for both native playback and IPC.
+pub(crate) fn recording_path(app: &AppHandle, id: &str) -> Result<PathBuf, String> {
     let mut parts = id.splitn(3, '/');
     let source = parts.next().ok_or("Invalid recording ID")?;
     let category = parts.next().ok_or("Invalid recording ID")?;
@@ -208,8 +207,8 @@ pub fn read_recording(app: AppHandle, id: String) -> Result<Response, String> {
         return Err("Invalid recording ID".into());
     }
     let root = match source {
-        "bundled" => bundled_root(&app)?,
-        "custom" => custom_root(&app)?,
+        "bundled" => bundled_root(app)?,
+        "custom" => custom_root(app)?,
         _ => return Err("Invalid recording source".into()),
     };
     let path = root.join(category).join(filename);
@@ -217,6 +216,13 @@ pub fn read_recording(app: AppHandle, id: String) -> Result<Response, String> {
     if !metadata.is_file() || metadata.len() == 0 || metadata.len() > MAX_AUDIO_BYTES {
         return Err("Recording is missing, empty, or larger than 50 MB".into());
     }
+    Ok(path)
+}
+
+// Retain the previous IPC command for compatibility.
+#[tauri::command]
+pub fn read_recording(app: AppHandle, id: String) -> Result<Response, String> {
+    let path = recording_path(&app, &id)?;
     let bytes = fs::read(path).map_err(error_message)?;
     Ok(Response::new(bytes))
 }

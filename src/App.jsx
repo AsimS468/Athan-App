@@ -277,8 +277,8 @@ const DEFAULTS = {
   modes: {
     fajr: "athan",
     sunrise: "silent",
-    dhuhr: "notification",
-    asr: "notification",
+    dhuhr: "athan",
+    asr: "athan",
     maghrib: "athan",
     isha: "athan",
     qiyam: "notification",
@@ -412,7 +412,7 @@ function Compass({ bearing, large = false }) {
 }
 function ModeControl({ value, onChange, name }) {
   const choices = [
-    ["athan", "volume", "Play Athan"],
+    ["athan", "volume", "Play Athan and notify"],
     ["notification", "bell", "Notification only"],
     ["silent", "bellOff", "Silent"],
   ];
@@ -690,14 +690,6 @@ function encodeFileName(name) {
   ).join("");
 }
 
-function audioMime(filename) {
-  const extension = filename.split(".").pop().toLowerCase();
-  return ({
-    mp3: "audio/mpeg", wav: "audio/wav", ogg: "audio/ogg",
-    m4a: "audio/mp4", aac: "audio/aac", flac: "audio/flac", wma: "audio/x-ms-wma",
-  })[extension] || "application/octet-stream";
-}
-
 function MainApp() {
   const [savedSettings, setSettings] = useState(loadSettings);
   const dev = useDev(savedSettings);
@@ -711,19 +703,16 @@ function MainApp() {
   const [libraryError, setLibraryError] = useState("");
   const [importing, setImporting] = useState(false);
   const importLock = useRef(false);
-  const [playing, setPlaying] = useState(false);
-  const [audioName, setAudioName] = useState("");
+  const [player, setPlayer] = useState({ recordingId: null, playing: false, scheduled: false, error: null });
+  const playing = player.playing;
   const [notice, setNotice] = useState("");
   const [volumeReady, setVolumeReady] = useState(false);
   const [volumeSaveState, setVolumeSaveState] = useState("loading");
   const initialVolume = useRef(settings.volume);
   const volumeQueue = useRef(Promise.resolve());
   const volumeRevision = useRef(0);
-  const audio = useRef(null);
   const drawerRef = useRef(null);
-  const audioUrl = useRef("");
-  const audioSource = useRef("");
-  const playbackRequest = useRef(0);
+  const alertQueue = useRef(Promise.resolve());
   const update = (key, value) =>
     setSettings((prev) => ({ ...prev, [key]: value }));
   const updateMap = (key, id, value) =>
@@ -785,9 +774,25 @@ function MainApp() {
     });
   }
 
+  // React only displays the native player's status. Playback never depends on this poll.
   useEffect(() => {
-    if (audio.current) audio.current.volume = settings.volume / 100;
-  }, [settings.volume]);
+    let stopped = false, timer;
+    async function refresh() {
+      try {
+        const status = await invoke("playback_status");
+        if (!stopped) setPlayer(status);
+      } catch (error) {
+        if (!stopped) console.error("Native player status:", error);
+      } finally {
+        if (!stopped) timer = setTimeout(refresh, 500);
+      }
+    }
+    refresh();
+    return () => { stopped = true; clearTimeout(timer); };
+  }, []);
+  useEffect(() => {
+    if (player.error) setNotice(player.error);
+  }, [player.error]);
   useEffect(() => {
     if (!drawer) return;
     const previous = document.activeElement;
@@ -828,10 +833,6 @@ function MainApp() {
     return () => {
       window.removeEventListener("dragover", preventDrop);
       window.removeEventListener("drop", preventDrop);
-      playbackRequest.current += 1;
-      if (audioUrl.current) URL.revokeObjectURL(audioUrl.current);
-      audioUrl.current = "";
-      audioSource.current = "";
     };
   }, []);
   // Send the schedule to Rust once on launch and whenever the time zone changes.
@@ -844,6 +845,24 @@ function MainApp() {
       console.error("Could not update tray schedule:", error);
     });
   }, [savedSettings.timezone]);
+  // Send saved NORMAL settings, never developer overrides, to the background scheduler.
+  useEffect(() => {
+    const preferences = {
+      location: Object.fromEntries(["city", "country", "latitude", "longitude", "timezone"].map(
+        (key) => [key, String(savedSettings[key] ?? "")]
+      )),
+      modes: savedSettings.modes,
+      reciters: savedSettings.reciters,
+      defaultRecording: savedSettings.defaultRecording,
+      defaultFajrRecording: savedSettings.defaultFajrRecording,
+    };
+    alertQueue.current = alertQueue.current.then(async () => {
+      try { await invoke("set_alert_preferences", { preferences }); }
+      catch (error) { setNotice(`Could not update prayer alerts: ${error}`); }
+    });
+  }, [savedSettings.city, savedSettings.country, savedSettings.latitude,
+      savedSettings.longitude, savedSettings.timezone, savedSettings.modes,
+      savedSettings.reciters, savedSettings.defaultRecording, savedSettings.defaultFajrRecording]);
 
   const secondsNow = previewClock(now, settings.timezone);
   const secondsFor = (p) => {
@@ -953,50 +972,31 @@ function MainApp() {
     }
   }
 
-  // Load one file at a time as binary data instead of exposing the filesystem to React.
-  async function previewRecording(recording) {
+  // The native player is shared by previews and background prayer alerts.
+  async function playerCommand(command, args = {}) {
+    try {
+      await invoke(command, args);
+    } catch (error) {
+      setNotice(`Audio error: ${error}`);
+    }
+  }
+  function previewRecording(recording) {
     if (!recording) {
       setNotice("Select an Athan recording first.");
       navigate("recitations");
       return;
     }
-    const el = audio.current;
-    if (!el) return;
-    const request = ++playbackRequest.current;
-    if (audioSource.current === recording.id && !el.paused) {
-      el.pause();
+    playerCommand("preview_recording", { id: recording.id });
+  }
+  function playButton() {
+    if (!player.recordingId && !currentRecording) {
+      setNotice("Select an Athan recording first.");
+      navigate("recitations");
       return;
     }
-    try {
-      if (audioSource.current !== recording.id) {
-        el.pause();
-        const bytes = await invoke("read_recording", { id: recording.id });
-        if (request !== playbackRequest.current) return;
-        const url = URL.createObjectURL(new Blob([bytes], { type: audioMime(recording.filename) }));
-        if (audioUrl.current) URL.revokeObjectURL(audioUrl.current);
-        audioUrl.current = url;
-        el.src = url;
-        audioSource.current = recording.id;
-      }
-      setAudioName(recording.name);
-      await el.play();
-    } catch (error) {
-      if (request === playbackRequest.current) {
-        setNotice(`Could not play ${recording.name}: ${String(error)}`);
-      }
-    }
+    playerCommand("toggle_playback", { id: currentRecording?.id ?? null });
   }
-  const playButton = () => {
-    if (playing) audio.current?.pause();
-    else previewRecording(currentRecording);
-  };
-  const stopButton = () => {
-    playbackRequest.current += 1;
-    if (audio.current) {
-      audio.current.pause();
-      audio.current.currentTime = 0;
-    }
-  };
+  const stopButton = () => playerCommand("stop_playback");
   const activeNav = NAV.find((n) => n.id === page);
   const mode = (p) => (
     <ModeControl
@@ -1007,12 +1007,6 @@ function MainApp() {
   );
   return (
     <div className="athan-app">
-      <audio
-        ref={audio}
-        onPlay={() => setPlaying(true)}
-        onPause={() => setPlaying(false)}
-        onEnded={() => setPlaying(false)}
-      />
       <aside className="desktop-sidebar">
         <button className="desktop-brand" onClick={() => navigate("home")}>
           <img src={appIcon} alt="" />
@@ -1527,7 +1521,7 @@ function MainApp() {
                         description={r.source === "custom" ? "Imported recording" : r.filename}>
                         <button className="icon-button" aria-label={`Preview ${r.name}`}
                           onClick={() => previewRecording(r)}>
-                          <Icon name={playing && audioSource.current === r.id ? "pause" : "play"} />
+                          <Icon name={playing && player.recordingId === r.id ? "pause" : "play"} />
                         </button>
                       </SettingRow>
                     ))}
@@ -1551,8 +1545,8 @@ function MainApp() {
               <section className="panel settings-panel">
                 <h2>Prayer alerts</h2>
                 <p className="muted">
-                  Set each prayer to play an Athan, show a notification only, or
-                  stay silent.
+                  Set each of the five prayers to play an Athan and show a notification,
+                  show a notification only, or stay silent. Sunrise and Qiyaam alerts are not scheduled yet.
                 </p>
                 {DISPLAY_TIMES.map((p) => (
                   <SettingRow
@@ -1560,7 +1554,7 @@ function MainApp() {
                     title={p.name}
                     description={
                       {
-                        athan: "Play Athan",
+                        athan: "Play Athan and notify",
                         notification: "Notification only",
                         silent: "Silent",
                       }[settings.modes[p.id]]
@@ -1576,7 +1570,7 @@ function MainApp() {
                 <h2>Playback</h2>
                 <SettingRow
                   title="Athan volume"
-                  description="Saved by Rust and restored on the next launch. Applies to audio previews."
+                  description="Saved by Rust and restored on the next launch. Applies to all playback."
                 >
                   <span className="gold-text">{settings.volume}%</span>
                 </SettingRow>
