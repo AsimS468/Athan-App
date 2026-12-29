@@ -1,0 +1,224 @@
+/* Isolated developer palette. No overrides to the normal dashboard. */
+.desktop-nav.athan-dev-active {
+  position: relative;
+}
+.desktop-nav.athan-dev-active::after {
+  content: "";
+  position: absolute;
+  bottom: 3px;
+  left: 15%;
+  right: 15%;
+  height: 2px;
+  border-radius: 2px;
+  background: #63e69b;
+  box-shadow: 0 0 7px #63e69766;
+}
+.dev-window {
+  min-height: 100dvh;
+  padding: 22px;
+  background: #091510;
+  color: #dbf2e3;
+  font-family: "Segoe UI", system-ui, sans-serif;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  font-size: 13px;
+}
+.dev-window * {
+  box-sizing: border-box;
+}
+.dev-window h1,
+.dev-window h2,
+.dev-window p {
+  margin: 0;
+}
+.dev-header,
+.dev-toggle-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.dev-kicker,
+.dev-clock-label {
+  color: #74b997;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1.7px;
+}
+.dev-header h1 {
+  font-size: 26px;
+  font-weight: 600;
+  margin-top: 4px;
+}
+.dev-status {
+  padding: 5px 9px;
+  border: 1px solid #365447;
+  border-radius: 5px;
+  color: #a9b5ad;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1px;
+}
+.dev-status.live {
+  color: #79f1ad;
+  border-color: #368659;
+  background: #153625;
+}
+.dev-clock {
+  background: linear-gradient(130deg, #173c29, #10251c);
+  border: 1px solid #345f46;
+  border-radius: 12px;
+  padding: 17px;
+  text-align: center;
+}
+.dev-clock strong {
+  font-size: 42px;
+  font-weight: 550;
+  letter-spacing: 1px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+  color: #a2f2bc;
+}
+.dev-clock p {
+  color: #adcebb;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.dev-toggle-row,
+.dev-panel {
+  border: 1px solid #284438;
+  background: #10221a;
+  border-radius: 10px;
+  padding: 14px;
+}
+.dev-toggle-row h2,
+.dev-panel h2 {
+  font-size: 15px;
+  font-weight: 600;
+}
+.dev-toggle-row p,
+.dev-help,
+.dev-window footer {
+  color: #9cb8a8;
+  font-size: 11px;
+  line-height: 1.5;
+  margin-top: 4px;
+}
+.dev-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+.dev-panel h2 span {
+  color: #70cc98;
+  font-size: 11px;
+  margin-right: 10px;
+}
+.dev-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.dev-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  color: #afd0bd;
+  font-size: 11px;
+}
+.dev-field input,
+.dev-field select {
+  background: #091711;
+  border: 1px solid #365b46;
+  border-radius: 6px;
+  padding: 9px;
+  width: 100%;
+  min-width: 0;
+  color: #e2f3e8;
+  font-size: 13px;
+  color-scheme: dark;
+}
+.dev-field:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+.dev-window button {
+  font: inherit;
+  cursor: pointer;
+  border-radius: 6px;
+  padding: 8px 11px;
+}
+.dev-window button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.dev-primary {
+  background: #74e4a0;
+  color: #082215;
+  border: 1px solid #74e4a0;
+  font-weight: 650 !important;
+}
+.dev-secondary {
+  background: #183426;
+  color: #b8e9ca;
+  border: 1px solid #365b46;
+}
+.dev-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.dev-window .dev-switch {
+  width: 46px;
+  height: 25px;
+  padding: 3px;
+  border: 1px solid #496458;
+  background: #32463a;
+  border-radius: 20px;
+  flex-shrink: 0;
+}
+.dev-switch span {
+  display: block;
+  height: 17px;
+  width: 17px;
+  background: #b6cabd;
+  border-radius: 50%;
+  transition: transform 0.15s;
+}
+.dev-window .dev-switch.on {
+  background: #60da91;
+  border-color: #60da91;
+}
+.dev-switch.on span {
+  transform: translateX(20px);
+  background: #102a1c;
+}
+.dev-jump {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 10px;
+  align-items: end;
+}
+.dev-window :focus-visible {
+  outline: 2px solid #75eaa5;
+  outline-offset: 2px;
+}
+.dev-window .dev-error {
+  color: #ffb1a9;
+  overflow-wrap: anywhere;
+}
+.dev-window .dev-message {
+  color: #89edab;
+}
+.dev-window footer {
+  padding: 2px 0 8px;
+}
+@media (max-width: 480px) {
+  .dev-window {
+    padding: 14px;
+  }
+  .dev-grid {
+    grid-template-columns: 1fr;
+  }
+}

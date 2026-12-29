@@ -3,6 +3,10 @@ import { invoke } from "@tauri-apps/api/core";
 import "./App.css";
 import appIcon from "./assets/athan-icon.png";
 
+// Optional Vite extension. A missing dev directory produces an empty glob.
+const devExtension = Object.values(import.meta.glob("./dev/bridge.jsx", { eager: true }))[0];
+const useDev = devExtension?.useDev ?? function useNoDev() { return { available: false, context: null }; };
+
 // Local SVG icons: no extra npm dependency required.
 const icons = {
   settings: (
@@ -564,12 +568,11 @@ function Rosette() {
     </svg>
   );
 }
-function CalendarPage() {
+function CalendarPage({ today }) {
   const [month, setMonth] = useState(
-    () => new Date(new Date().getFullYear(), new Date().getMonth(), 1),
+    () => new Date(today.getFullYear(), today.getMonth(), 1),
   );
   const days = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
-  const today = new Date();
   return (
     <section className="panel settings-panel">
       <div className="calendar-heading">
@@ -695,11 +698,14 @@ function audioMime(filename) {
   })[extension] || "application/octet-stream";
 }
 
-function App() {
-  const [settings, setSettings] = useState(loadSettings);
+function MainApp() {
+  const [savedSettings, setSettings] = useState(loadSettings);
+  const dev = useDev(savedSettings);
+  const settings = dev.context ? { ...savedSettings, ...dev.context.location } : savedSettings;
   const [page, setPage] = useState("home");
   const [drawer, setDrawer] = useState(false);
-  const [now, setNow] = useState(() => new Date());
+  const [realNow, setNow] = useState(() => new Date());
+  const now = dev.context ? new Date(dev.context.nowMs) : realNow;
   const [recordings, setRecordings] = useState([]);
   const [libraryLoading, setLibraryLoading] = useState(true);
   const [libraryError, setLibraryError] = useState("");
@@ -728,11 +734,11 @@ function App() {
   }, []);
   useEffect(() => {
     try {
-      localStorage.setItem("athan-ui-settings-v1", JSON.stringify(settings));
+      localStorage.setItem("athan-ui-settings-v1", JSON.stringify(savedSettings));
     } catch {
       /* Storage may be unavailable. */
     }
-  }, [settings]);
+  }, [savedSettings]);
   // Rust's saved volume is authoritative. Only use localStorage to migrate
   // the first time this version is launched.
   useEffect(() => {
@@ -832,12 +838,12 @@ function App() {
   // Rust keeps the tray countdown running without depending on browser timers.
   useEffect(() => {
     invoke("set_tray_schedule", {
-      timezone: settings.timezone,
+      timezone: savedSettings.timezone,
       prayers: PRAYERS.map(({ name, time }) => ({ name, time })),
     }).catch((error) => {
       console.error("Could not update tray schedule:", error);
     });
-  }, [settings.timezone]);
+  }, [savedSettings.timezone]);
 
   const secondsNow = previewClock(now, settings.timezone);
   const secondsFor = (p) => {
@@ -1022,12 +1028,15 @@ function App() {
             { id: "calendar", title: "Calendar", icon: "calendar" },
             { id: "notifications", title: "Notifications", icon: "bell" },
             { id: "settings", title: "Settings", icon: "settings" },
+            ...(dev.available ? [{ id: "dev", title: "Dev", icon: "sliders" }] : []),
           ].map((n) => (
             <button
               key={n.id}
-              className={`desktop-nav ${page === n.id || (n.id === "settings" && (drawer || !["home", "recitations", "calendar", "notifications"].includes(page))) ? "desktop-nav-active" : ""}`}
+              title={n.title}
+              aria-label={n.title}
+              className={`desktop-nav ${page === n.id || (n.id === "settings" && (drawer || !["home", "recitations", "calendar", "notifications"].includes(page))) ? "desktop-nav-active" : ""}${n.id === "settings" && dev.context ? " athan-dev-active" : ""}`}
               onClick={() =>
-                n.id === "settings" ? setDrawer((v) => !v) : navigate(n.id)
+                n.id === "dev" ? dev.open().catch((error) => setNotice(`Could not open Dev: ${error}`)) : n.id === "settings" ? setDrawer((v) => !v) : navigate(n.id)
               }
             >
               <Icon name={n.icon} size={23} />
@@ -1277,10 +1286,16 @@ function App() {
                 <p>{activeNav.desc}</p>
               </div>
             </div>
-            {page === "calendar" && <CalendarPage />}
+            {page === "calendar" && <CalendarPage key={`${dev.context?.revision ?? 0}`} today={(() => {
+              let parts;
+              try { parts = new Intl.DateTimeFormat("en-CA", { timeZone: settings.timezone, year: "numeric", month: "numeric", day: "numeric" }).formatToParts(now); } catch { return now; }
+              const part = (key) => Number(parts.find(p => p.type === key)?.value);
+              return new Date(part("year"), part("month") - 1, part("day"));
+            })()} />}
             {page === "location" && (
               <section className="panel settings-panel">
                 <h2>Your location</h2>
+                {dev.context && <p className="muted">Dev Mode is active. These fields edit your normal saved location; the simulated location is controlled in the Dev window.</p>}
                 <p className="muted">
                   The saved coordinates determine the Qiblah direction. Prayer
                   calculations will use these values when Rust is connected.
@@ -1288,13 +1303,13 @@ function App() {
                 <div className="fields-grid">
                   <Field label="City">
                     <input
-                      value={settings.city}
+                      value={savedSettings.city}
                       onChange={(e) => update("city", e.target.value)}
                     />
                   </Field>
                   <Field label="Country">
                     <input
-                      value={settings.country}
+                      value={savedSettings.country}
                       onChange={(e) => update("country", e.target.value)}
                     />
                   </Field>
@@ -1304,7 +1319,7 @@ function App() {
                       min="-90"
                       max="90"
                       step="any"
-                      value={settings.latitude}
+                      value={savedSettings.latitude}
                       onChange={(e) => update("latitude", e.target.value)}
                     />
                   </Field>
@@ -1314,13 +1329,13 @@ function App() {
                       min="-180"
                       max="180"
                       step="any"
-                      value={settings.longitude}
+                      value={savedSettings.longitude}
                       onChange={(e) => update("longitude", e.target.value)}
                     />
                   </Field>
                   <Field label="IANA time zone">
                     <input
-                      value={settings.timezone}
+                      value={savedSettings.timezone}
                       onChange={(e) => update("timezone", e.target.value)}
                       placeholder="America/Toronto"
                     />
@@ -1725,4 +1740,10 @@ function App() {
     </div>
   );
 }
-export default App;
+export default function App() {
+  if (devExtension?.isDevWindow()) {
+    const DevWindow = devExtension.DevWindow;
+    return <DevWindow />;
+  }
+  return <MainApp />;
+}

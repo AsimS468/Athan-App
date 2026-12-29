@@ -97,6 +97,13 @@ fn tooltip_at(prayers: &[Prayer], now: u32) -> String {
     }
 }
 
+// Shared placeholder schedule lookup. Used by runtime::prayer_at.
+pub fn sample_prayer_seconds(app: &AppHandle, name: &str) -> Option<u32> {
+    let state = app.try_state::<TraySchedule>()?;
+    let schedule = state.0.lock().ok()?;
+    schedule.prayers.iter().find(|p| p.name == name).map(|p| p.seconds)
+}
+
 // Effects: starts a native background worker. Only writes to the tray
 // when its displayed text changes, not on every one-second tick.
 pub fn start(app: AppHandle) {
@@ -109,10 +116,12 @@ pub fn start(app: AppHandle) {
                     Ok(schedule) => schedule,
                     Err(_) => break,
                 };
-                let now = match schedule.timezone {
+                let now = if let Some(context) = crate::runtime::override_context(&app) {
+                    context.utc().with_timezone(&context.location.timezone.parse::<Tz>().expect("validated simulated timezone")).num_seconds_from_midnight()
+                } else { match schedule.timezone {
                     Some(tz) => Utc::now().with_timezone(&tz).num_seconds_from_midnight(),
                     None => Local::now().num_seconds_from_midnight(),
-                };
+                }};
                 tooltip_at(&schedule.prayers, now)
             };
             if text != previous {
