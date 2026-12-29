@@ -19,7 +19,8 @@
             "maximizable": false,
             "minimizable": true,
             "fullscreen": false,
-            "center": true
+            "center": true,
+            "dragDropEnabled": false
         }
     ],
     "security": {
