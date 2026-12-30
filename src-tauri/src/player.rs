@@ -57,7 +57,38 @@ fn ffmpeg_path(app: &AppHandle) -> Result<PathBuf, String> {
 // Effects: converts an unsupported recording to a temporary PCM WAV. The original
 // file, library ID and user settings remain untouched. Limit fallback decoding
 // to 30 minutes, far longer than a normal Athan, to bound disk use.
+// Effects: use Windows' own installed codecs first, without FFmpeg.
+#[cfg(windows)]
+fn decode_windows(path: &Path) -> Result<(Decoder<BufReader<File>>, tempfile::TempDir), String> {
+    use std::os::windows::ffi::OsStrExt;
+    unsafe extern "C" { fn athan_decode_pcm(input: *const u16, output: *const u16) -> i32; }
+    let directory = tempfile::tempdir().map_err(|e|e.to_string())?;
+    let wav = directory.path().join("decoded.wav");
+    let wide = |p: &Path| p.as_os_str().encode_wide().chain(std::iter::once(0)).collect::<Vec<u16>>();
+    let input = wide(path); let output = wide(&wav);
+    // SAFETY: both UTF-16 paths are NUL terminated and live for the synchronous call.
+    let code = unsafe { athan_decode_pcm(input.as_ptr(), output.as_ptr()) };
+    if code < 0 { return Err(format!("Windows Media Foundation could not decode this recording (0x{:08X})",code as u32)); }
+    let source = Decoder::try_from(File::open(&wav).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
+    Ok((source,directory))
+}
+
 fn decode_fallback(app: &AppHandle, path: &Path) -> Result<(Decoder<BufReader<File>>, tempfile::TempDir), String> {
+    #[cfg(windows)]
+    {
+        match decode_windows(path) {
+            Ok(decoded) => return Ok(decoded),
+            Err(native) => {
+                if ffmpeg_path(app).is_err() { return Err(format!("{native}. This codec may require the optional FFmpeg resource.")); }
+                return decode_ffmpeg(app,path).map_err(|e|format!("{native}; {e}"));
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    decode_ffmpeg(app,path)
+}
+
+fn decode_ffmpeg(app: &AppHandle, path: &Path) -> Result<(Decoder<BufReader<File>>, tempfile::TempDir), String> {
     let executable = ffmpeg_path(app)?;
     let directory = tempfile::tempdir().map_err(|e| e.to_string())?;
     let wav = directory.path().join("decoded.wav");
@@ -133,7 +164,9 @@ fn worker(app: AppHandle, receiver: mpsc::Receiver<Action>) {
     loop {
         // Handle explicit control actions before natural completion so a Stop
         // or replacement cancels any pending dua instead of starting it.
-        match receiver.recv_timeout(Duration::from_millis(100)) {
+        let action = if active.is_some() { receiver.recv_timeout(Duration::from_millis(100)) }
+            else { receiver.recv().map_err(|_| mpsc::RecvTimeoutError::Disconnected) };
+        match action {
             Ok(action) => {
                 error = None;
                 let next = match action {

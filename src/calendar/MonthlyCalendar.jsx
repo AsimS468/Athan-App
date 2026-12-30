@@ -15,7 +15,7 @@ export default function MonthlyCalendar({ today, settings, scheduleKey, volumeRe
   const [result, setResult] = useState(null);
   const [retry, setRetry] = useState(0);
   const year = month.getFullYear(), index = month.getMonth();
-  useEffect(() => { if (memory) memory.current = { key: memoryKey, year, month: index, view }; }, [memory, memoryKey, year, index, view]);
+  useEffect(() => { if (memory) { memory.current = { key: memoryKey, year, month: index, view }; try { localStorage.setItem("athan-calendar-resume-v1", JSON.stringify(memory.current)); } catch {} } }, [memory, memoryKey, year, index, view]);
   const count = new Date(year, index+1, 0).getDate();
   const todayKey = dateKey(today);
   const key = JSON.stringify([year, index, scheduleKey, retry]);

@@ -1,8 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { useWindowActivity } from "./window-activity.js";
 import MonthlyCalendar from "./calendar/MonthlyCalendar.jsx";
 import "./app-motion.css";
+import "./resource-idle.css";
+import { useResourceIdle } from "./use-resource-idle.js";
 import "./App.css";
 import Onboarding from "./onboarding/Onboarding.jsx";
 import LocationPicker from "./location/LocationPicker.jsx";
@@ -639,6 +642,7 @@ function MainApp({ activity }) {
   // A new visibility epoch mounts the visuals with the entrance class already
   // present; there is no fully painted dashboard before the animation begins.
   const { active, epoch, showPrepared } = activity;
+  const resourceIdle = useResourceIdle(active);
   const [prepared, setPrepared] = useState(false);
   const [renderEpoch, setRenderEpoch] = useState(-1);
   const [finishedEpoch, setFinishedEpoch] = useState(-1);
@@ -652,7 +656,14 @@ function MainApp({ activity }) {
     return () => window.clearTimeout(timer);
   }, [enteringHome, epoch]);
   useEffect(() => { if (!active) setPageMotion(false); }, [active]);
-  const calendarMemory = useRef(null);
+  const calendarMemory = useRef(undefined);
+  if (calendarMemory.current === undefined) {
+    calendarMemory.current = null;
+    try {
+      if (window.__ATHAN_REOPENED__) calendarMemory.current = JSON.parse(localStorage.getItem("athan-calendar-resume-v1") || "null");
+      else localStorage.removeItem("athan-calendar-resume-v1");
+    } catch {}
+  }
   const [savedSettings, setSettings] = useState(() => {
     const saved = loadSettings();
     if (saved.useDeviceTimezone) saved.timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || saved.timezone;
@@ -665,7 +676,11 @@ function MainApp({ activity }) {
   },[]);
   const dev = useDev(savedSettings, polling);
   const settings = dev.context ? { ...savedSettings, ...dev.context.location } : savedSettings;
-  const [page, setPage] = useState("home");
+  const [page, setPage] = useState(() => {
+    if (!window.__ATHAN_REOPENED__) return "home";
+    try { const saved = localStorage.getItem("athan-page-resume-v1"); return NAV.some(n => n.id === saved) && !["dev", "settings"].includes(saved) ? saved : "home"; } catch { return "home"; }
+  });
+  useEffect(() => { try { localStorage.setItem("athan-page-resume-v1", page); } catch {} }, [page]);
   useEffect(() => {
     if (!active || !pageMotion) return;
     const timer = window.setTimeout(() => setPageMotion(false), 1050);
@@ -689,6 +704,8 @@ function MainApp({ activity }) {
   const volumeRevision = useRef(0);
   const drawerRef = useRef(null);
   const alertQueue = useRef(Promise.resolve());
+  const alertSyncOk = useRef(false);
+  const volumeSyncOk = useRef(false);
   const update = (key, value) =>
     setSettings((prev) => ({ ...prev, [key]: value }));
   const updateMap = (key, id, value) =>
@@ -696,9 +713,9 @@ function MainApp({ activity }) {
   useEffect(() => {
     if (!polling) return;
     setNow(new Date());
-    const timer = setInterval(() => setNow(new Date()), 1000);
+    const timer = setInterval(() => setNow(new Date()), resourceIdle && !dev.context ? 5000 : 1000);
     return () => clearInterval(timer);
-  }, [polling]);
+  }, [polling, resourceIdle, !!dev.context]);
   useEffect(() => {
     try {
       localStorage.setItem("athan-ui-settings-v1", JSON.stringify(savedSettings));
@@ -717,6 +734,7 @@ function MainApp({ activity }) {
       .then((volume) => {
         if (!active) return;
         setSettings((prev) => ({ ...prev, volume }));
+        volumeSyncOk.current = true;
         setVolumeSaveState("saved");
       })
       .catch((error) => {
@@ -735,6 +753,7 @@ function MainApp({ activity }) {
     const volume = Math.max(0, Math.min(100, Math.round(value)));
     if (!Number.isFinite(volume)) return;
     setSettings((prev) => ({ ...prev, volume }));
+    volumeSyncOk.current = false;
     setVolumeSaveState("saving");
     const revision = ++volumeRevision.current;
     volumeQueue.current = volumeQueue.current.then(async () => {
@@ -742,7 +761,7 @@ function MainApp({ activity }) {
       if (revision !== volumeRevision.current) return;
       try {
         await invoke("set_volume", { volume });
-        if (revision === volumeRevision.current) setVolumeSaveState("saved");
+        if (revision === volumeRevision.current) { volumeSyncOk.current = true; setVolumeSaveState("saved"); }
       } catch (error) {
         if (revision === volumeRevision.current) {
           setVolumeSaveState("error");
@@ -759,16 +778,16 @@ function MainApp({ activity }) {
     async function refresh() {
       try {
         const status = await invoke("playback_status");
-        if (!stopped) setPlayer(status);
+        if (!stopped) setPlayer(old => old.recordingId === status.recordingId && old.playing === status.playing && old.scheduled === status.scheduled && old.error === status.error ? old : status);
       } catch (error) {
         if (!stopped) console.error("Native player status:", error);
       } finally {
-        if (!stopped) timer = setTimeout(refresh, 500);
+        if (!stopped) timer = setTimeout(refresh, resourceIdle ? 2000 : 500);
       }
     }
     refresh();
     return () => { stopped = true; clearTimeout(timer); };
-  }, [polling]);
+  }, [polling, resourceIdle]);
   useEffect(() => {
     if (player.error) setNotice(player.error);
   }, [player.error]);
@@ -838,9 +857,10 @@ function MainApp({ activity }) {
       bismillah: savedSettings.bismillah,
       notificationsEnabled: savedSettings.notificationsEnabled,
     };
+    alertSyncOk.current = false;
     alertQueue.current = alertQueue.current.then(async () => {
-      try { await invoke("set_alert_preferences", { preferences }); }
-      catch (error) { setNotice(`Could not update prayer alerts: ${error}`); }
+      try { await invoke("set_alert_preferences", { preferences }); alertSyncOk.current = true; }
+      catch (error) { alertSyncOk.current = false; setNotice(`Could not update prayer alerts: ${error}`); }
     });
   }, [savedSettings.city, savedSettings.country, savedSettings.latitude,
       savedSettings.longitude, savedSettings.timezone, savedSettings.modes,
@@ -848,6 +868,36 @@ function MainApp({ activity }) {
       savedSettings.dua, savedSettings.bismillah, savedSettings.notificationsEnabled,
       savedSettings.method, savedSettings.madhab, savedSettings.highLatitude,
       savedSettings.fajrAngle, savedSettings.ishaAngle, savedSettings.offsets, volumeReady]);
+
+  // Keep exactly one close listener. A render or setting change must not
+  // unsubscribe it while the native close request is in flight.
+  const closeState = useRef({ volumeReady, importing, savedSettings });
+  useLayoutEffect(() => { closeState.current = { volumeReady, importing, savedSettings }; }, [volumeReady, importing, savedSettings]);
+  useEffect(() => {
+    let disposed = false, off, busy = false;
+    listen("athan-close-ui", async ({ payload: ticket }) => {
+      if (disposed || busy) return;
+      busy = true;
+      try {
+        const captured = closeState.current;
+        if (!captured.volumeReady || captured.importing || importLock.current) return;
+        localStorage.setItem("athan-ui-settings-v1", JSON.stringify(captured.savedSettings));
+        const alerts = alertQueue.current, volume = volumeQueue.current;
+        await Promise.all([alerts, volume]);
+        // Allow already-scheduled React effects to publish their write queues.
+        await new Promise(resolve => setTimeout(resolve, 0));
+        if (!disposed && closeState.current === captured &&
+            alerts === alertQueue.current && volume === volumeQueue.current &&
+            alertSyncOk.current && volumeSyncOk.current && !importLock.current) {
+          await invoke("main_ui_close_ready", { ticket });
+        }
+        // If anything changed, Rust retries this ticket while still hidden.
+        // Never acknowledge a failed write or force-discard a pending import.
+      } catch (e) { console.error("Window close preparation:", e); }
+      finally { busy = false; }
+    }).then(unlisten => { if (disposed) unlisten(); else off = unlisten; }).catch(console.error);
+    return () => { disposed = true; off?.(); };
+  }, []);
 
   // Rust computes all dated times. The UI never computes its own schedule.
   const [snapshot, setSnapshot] = useState(null);
@@ -858,6 +908,16 @@ function MainApp({ activity }) {
     savedSettings.fajrAngle, savedSettings.ishaAngle, savedSettings.offsets,
     dev.context?.revision ?? null,
   ]);
+  // The schedule is dated and stable between preference/date changes. The
+  // frontend clock continues ticking once per second; no need to copy the
+  // same native events every second. Dev keeps its original fast refresh.
+  const dateKeyFormatter = useMemo(() => {
+    const options = {year:"numeric", month:"2-digit", day:"2-digit"};
+    try { return new Intl.DateTimeFormat("en-CA", {...options, timeZone:settings.timezone}); }
+    catch { return new Intl.DateTimeFormat("en-CA", options); }
+  }, [settings.timezone]);
+  const scheduleDate = dateKeyFormatter.format(now);
+  const simulated = !!dev.context;
   useEffect(() => {
     if (!volumeReady || !polling) return;
     let alive = true, timer;
@@ -869,16 +929,16 @@ function MainApp({ activity }) {
         await alertQueue.current;
         if (!alive) return;
         const data = await invoke("get_prayer_schedule");
-        if (alive) { setSnapshot(data); setScheduleError(""); setNow(new Date()); if (active) setRenderEpoch(epoch); }
+        if (alive) { setSnapshot(data); setScheduleError(""); if (active) setRenderEpoch(epoch); }
       } catch (error) {
         if (alive) { setSnapshot(null); setScheduleError(String(error)); if (active) setRenderEpoch(epoch); }
       } finally {
-        if (alive) timer = setTimeout(refresh, 1000);
+        if (alive) timer = setTimeout(refresh, simulated ? 1000 : 30000);
       }
     }
     refresh();
     return () => { alive = false; clearTimeout(timer); };
-  }, [scheduleKey, volumeReady, polling, active, epoch]);
+  }, [scheduleKey, scheduleDate, simulated, volumeReady, polling, active, epoch]);
   // Initialize the audio library, saved volume and native timetable once,
   // even though the window starts hidden. A failed timetable lookup still
   // permits the interface to open and display its existing error message.
@@ -908,30 +968,29 @@ function MainApp({ activity }) {
     minutesLeft ? `${minutesLeft} minute${minutesLeft===1?"":"s"}` : "",
   ].filter(Boolean).join(" and ");
   const estimatedToday = scheduleToday.some(p=>p.estimated);
-  const formatDate = (options, locale = "en-CA") => {
-    try {
-      return new Intl.DateTimeFormat(locale, {
-        timeZone: settings.timezone,
-        ...options,
-      }).format(now);
-    } catch {
-      return new Intl.DateTimeFormat(locale, options).format(now);
-    }
-  };
-  let hijriDate;
-  try { hijriDate = hijriAt(now, settings.timezone, settings.hijriMethod, settings.hijriOffset); } catch { hijriDate = null; }
+  // Reuse expensive Intl formatters and compute the Hijri day once per
+  // local date instead of allocating calendar objects on every clock tick.
+  const formatters = useMemo(() => {
+    const make = options => {
+      try { return new Intl.DateTimeFormat("en-CA", { ...options, timeZone: settings.timezone }); }
+      catch { return new Intl.DateTimeFormat("en-CA", options); }
+    };
+    return {
+      clock: make({hour:"numeric", minute:"2-digit", hour12: !settings.hour24}),
+      date: make({weekday:"long", month:"short", day:"numeric", year:"numeric"}),
+    };
+  }, [settings.timezone, settings.hour24]);
+  const hijriDate = useMemo(() => {
+    try { return hijriAt(now, settings.timezone, settings.hijriMethod, settings.hijriOffset); }
+    catch { return null; }
+    // Hijri date changes at the local date boundary, not on ordinary ticks.
+  }, [scheduleDate, settings.timezone, settings.hijriMethod, settings.hijriOffset]);
+  const calendarToday = useMemo(() => {
+    const parts = dateKeyFormatter.formatToParts(now);
+    const part = key => Number(parts.find(p => p.type === key)?.value);
+    return new Date(part("year"), part("month") - 1, part("day"));
+  }, [dateKeyFormatter, scheduleDate]);
   const bearing = qiblahBearing(settings.latitude, settings.longitude);
-  let dateLabel;
-  try {
-    dateLabel = new Intl.DateTimeFormat("en-CA", {
-      timeZone: settings.timezone,
-      weekday: "long",
-      month: "long",
-      day: "numeric",
-    }).format(now);
-  } catch {
-    dateLabel = now.toDateString();
-  }
   const categoryFor = (prayerId) => prayerId === "fajr" ? "fajr" : "otherprayers";
   const categoryRecordings = (category) => recordings.filter((r) => r.category === category);
   const recordingOptions = (category, placeholder = "No recording selected") => [
@@ -1030,7 +1089,7 @@ function MainApp({ activity }) {
   // SVG artwork and CSS animations). Preferences and backend IPC stay alive.
   if (!showVisuals) return null;
   return (
-    <div className={`athan-app${enteringHome ? " setup-home-entering" : ""}`}>
+    <div className={`athan-app${enteringHome ? " setup-home-entering" : ""}${resourceIdle ? " athan-resource-idle" : ""}`}>
       <aside className="desktop-sidebar">
         <button className="desktop-brand" onClick={() => navigate("home")}>
           <img src={appIcon} alt="" />
@@ -1202,21 +1261,12 @@ function MainApp({ activity }) {
                   <span className="vertical-rule" />
                   <span>
                     <Icon name="clock" size={20} />
-                    {formatDate({
-                      hour: "numeric",
-                      minute: "2-digit",
-                      hour12: !settings.hour24,
-                    })}
+                    {formatters.clock.format(now)}
                   </span>
                 </div>
                 <div className="date-line">
                   <Icon name="calendar" size={18} />
-                  {formatDate({
-                    weekday: "long",
-                    month: "short",
-                    day: "numeric",
-                    year: "numeric",
-                  })}
+                  {formatters.date.format(now)}
                 </div>
                 <div className="date-line" title={hijriDate ? `${hijriSourceLabel(hijriDate.source)} — estimated; adjust in Location & time settings` : "Hijri date unavailable"}>
                   <Icon name="moon" size={18} />
@@ -1300,12 +1350,7 @@ function MainApp({ activity }) {
                 <p>{activeNav.desc}</p>
               </div>
             </div>
-            {page === "calendar" && <MonthlyCalendar key={`${dev.context?.revision ?? 0}`} memory={calendarMemory} memoryKey={dev.context?.revision ?? 0} settings={settings} scheduleKey={scheduleKey} volumeReady={volumeReady} alertQueue={alertQueue} formatTime={formatTime} simulated={!!dev.context} today={(() => {
-              let parts;
-              try { parts = new Intl.DateTimeFormat("en-CA", { timeZone: settings.timezone, year: "numeric", month: "numeric", day: "numeric" }).formatToParts(now); } catch { return now; }
-              const part = (key) => Number(parts.find(p => p.type === key)?.value);
-              return new Date(part("year"), part("month") - 1, part("day"));
-            })()} />}
+            {page === "calendar" && <MonthlyCalendar key={`${dev.context?.revision ?? 0}`} memory={calendarMemory} memoryKey={dev.context?.revision ?? 0} settings={settings} scheduleKey={scheduleKey} volumeReady={volumeReady} alertQueue={alertQueue} formatTime={formatTime} simulated={!!dev.context} today={calendarToday} />}
             {page === "location" && (
               <section className="panel settings-panel">
                 <h2>Your location</h2>

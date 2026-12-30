@@ -4,7 +4,7 @@
 use chrono::{DateTime, Datelike, Duration, NaiveDate, Utc};
 use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
-use std::{cell::RefCell, collections::HashMap};
+use std::{sync::Mutex, collections::HashMap};
 
 pub const NAMES: [&str; 7] = ["Fajr", "Sunrise", "Dhuhr", "Asr", "Maghrib", "Isha", "Qiyaam"];
 #[derive(Clone, Debug, Deserialize, PartialEq)]
@@ -212,13 +212,13 @@ pub fn daily(date: NaiveDate, lat:f64, lon:f64, tz:Tz, o:&Options) -> Result<Vec
 }
 #[derive(Clone, PartialEq)]
 struct Key {date:NaiveDate,lat:f64,lon:f64,tz:Tz,options:Options}
-thread_local! { static CACHE: RefCell<Option<(Key,Vec<Event>)>> = const { RefCell::new(None) }; }
-// Cache adjacent dates per worker. Includes tomorrow's real Fajr and previous
+static CACHE: Mutex<Option<(Key,Vec<Event>)>> = Mutex::new(None);
+// Cache adjacent dates across native workers. Includes tomorrow's real Fajr and previous
 // day's Isha and catches events that fall across a local midnight.
 pub fn nearby(date:NaiveDate,lat:f64,lon:f64,tz:Tz,options:&Options)->Result<Vec<Event>,String> {
     let key=Key{date,lat,lon,tz,options:options.clone()};
-    CACHE.with(|cache| {
-        if let Some((k,events))=cache.borrow().as_ref() { if k==&key {return Ok(events.clone());} }
+    {
+        if let Ok(cache)=CACHE.lock() { if let Some((k,events))=cache.as_ref() { if k==&key {return Ok(events.clone());} } }
         let mut events=Vec::new();
         for delta in -2..=2 {
             let Some(d)=date.checked_add_signed(Duration::days(delta)) else {continue;};
@@ -229,9 +229,9 @@ pub fn nearby(date:NaiveDate,lat:f64,lon:f64,tz:Tz,options:&Options)->Result<Vec
             }
         }
         events.sort_by_key(|e|e.timestamp_ms);
-        *cache.borrow_mut()=Some((key,events.clone()));
+        if let Ok(mut cache)=CACHE.lock() { *cache=Some((key,events.clone())); }
         Ok(events)
-    })
+    }
 }
 
 #[cfg(test)]

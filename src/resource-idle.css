@@ -1,0 +1,5 @@
+/* Leave the golden glow visible, but stop continuously repainting it while idle. */
+.athan-app.athan-resource-idle::before,
+.athan-app.athan-resource-idle::after {
+  animation-play-state: paused !important;
+}

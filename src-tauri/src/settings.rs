@@ -2,12 +2,14 @@ use std::{
     fs::{self, File},
     io::{ErrorKind, Write},
     path::{Path, PathBuf},
-    sync::Mutex,
+    sync::{Mutex, atomic::{AtomicU8, Ordering}},
 };
 use tauri::{AppHandle, Manager};
 
 const DEFAULT_VOLUME: u8 = 50;
 static SETTINGS_LOCK: Mutex<()> = Mutex::new(());
+// 255 = not loaded. Disk remains authoritative on first access.
+static VOLUME_CACHE: AtomicU8 = AtomicU8::new(255);
 
 #[derive(serde::Serialize, serde::Deserialize)]
 struct VolumeSettings {
@@ -68,10 +70,12 @@ pub fn get_volume(app: AppHandle, previous_volume: Option<u8>) -> Result<u8, Str
     let _guard = SETTINGS_LOCK.lock().map_err(|_| "Settings lock unavailable")?;
     let path = volume_path(&app)?;
     if let Some(volume) = read_volume(&path)? {
+        VOLUME_CACHE.store(volume, Ordering::Release);
         return Ok(volume);
     }
     let volume = previous_volume.filter(|v| *v <= 100).unwrap_or(DEFAULT_VOLUME);
     write_volume(&path, volume)?;
+    VOLUME_CACHE.store(volume, Ordering::Release);
     Ok(volume)
 }
 
@@ -84,13 +88,19 @@ pub fn set_volume(app: AppHandle, volume: u8) -> Result<(), String> {
         return Err("Volume must be between 0 and 100".into());
     }
     let _guard = SETTINGS_LOCK.lock().map_err(|_| "Settings lock unavailable")?;
-    write_volume(&volume_path(&app)?, volume)
+    write_volume(&volume_path(&app)?, volume)?;
+    VOLUME_CACHE.store(volume, Ordering::Release);
+    Ok(())
 }
 
 // Effects: supplies the saved volume to future native prayer/audio scheduling.
 // A value of 0.0 means muted, while 1.0 means full volume.
 #[allow(dead_code)]
 pub fn playback_gain(app: &AppHandle) -> Result<f32, String> {
+    let cached = VOLUME_CACHE.load(Ordering::Acquire);
+    if cached <= 100 { return Ok(cached as f32 / 100.0); }
     let _guard = SETTINGS_LOCK.lock().map_err(|_| "Settings lock unavailable")?;
-    Ok(read_volume(&volume_path(app)?)?.unwrap_or(DEFAULT_VOLUME) as f32 / 100.0)
+    let volume = read_volume(&volume_path(app)?)?.unwrap_or(DEFAULT_VOLUME);
+    VOLUME_CACHE.store(volume, Ordering::Release);
+    Ok(volume as f32 / 100.0)
 }

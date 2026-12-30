@@ -226,6 +226,10 @@ pub fn start(app: &AppHandle) {
             let preferences = app.state::<AlertState>().0.lock().ok().and_then(|p| p.clone());
             if let Some(preferences) = preferences {
                 let current = runtime::effective_context(&app, preferences.location.clone());
+                if let Ok(tz) = current.location.timezone.parse::<Tz>() {
+                    let day = current.utc().with_timezone(&tz).date_naive();
+                    if !current.simulated { real_fired.retain(|(date,_)| (*date-day).num_days().abs() <= 3); }
+                }
                 if let Some((last, last_options)) = previous.as_ref() {
                     if same_clock(last, &current) && last_options == &preferences.calculation {
                         if let Ok(tz) = current.location.timezone.parse::<Tz>() {
@@ -248,7 +252,7 @@ pub fn start(app: &AppHandle) {
                 }
                 previous = Some((current, preferences.calculation.clone()));
             } else { previous = None; }
-            thread::sleep(Duration::from_millis(200));
+            thread::sleep(Duration::from_millis(if previous.is_some() { 500 } else { 1000 }));
         }
     });
 }

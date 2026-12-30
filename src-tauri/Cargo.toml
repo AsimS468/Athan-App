@@ -1,8 +1,8 @@
 [package]
 name = "Athan"
-version = "0.1.0"
-description = "A Tauri App"
-authors = ["you"]
+version = "0.1.3"
+description = "A call to prayer for millions across the world"
+authors = ["Muhammad Asim Salman"]
 edition = "2024"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
@@ -36,10 +36,10 @@ rusqlite = { version = "0.32.1", features = ["bundled"] }
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]
 codegen-units = 1
-lto = true
-opt-level = 3
+lto = "thin"
+opt-level = "s"
 panic = "abort"
-strip = true
+strip = "symbols"
 
 [target."cfg(windows)".dependencies]
 tauri-winrt-notification = "=0.8.1"

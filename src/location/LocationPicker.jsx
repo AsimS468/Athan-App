@@ -1,33 +1,12 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import "./location-picker.css";
+import { invoke } from "@tauri-apps/api/core";
 import regions from "../onboarding/zones.json";
 import { deviceDraft, getDevicePosition, systemTimeZone } from "./device-location.mjs";
 const fallbackCountries = Object.fromEntries(regions.countries.map(code => [code, new Intl.DisplayNames(["en"], {type:"region"}).of(code)]));
 
-// Fetch a bundled, offline asset instead of importing a large JSON module.
-// Vite copies public/location/cities.json into the production frontend.
-let databasePromise;
-function loadDatabase() {
-  if (!databasePromise) {
-    const url = `${import.meta.env.BASE_URL}location/cities.json`;
-    databasePromise = fetch(url).then(async response => {
-      if (!response.ok) throw new Error(`City database could not be read (HTTP ${response.status}). Check public/location/cities.json.`);
-      const text = await response.text();
-      if (text.startsWith("version https://git-lfs.github.com/spec/v1")) throw new Error("The city database is a Git LFS pointer, not JSON. Retrieve the actual file with git lfs pull.");
-      let data;
-      try { data = JSON.parse(text); }
-      catch { throw new Error("Invalid city database JSON. Check public/location/cities.json and restore the original dataset if needed."); }
-      if (!Array.isArray(data?.rows) || !data.rows.length || !data.rows.every(row => Array.isArray(row) && row.length >= 8)) {
-        throw new Error("City database is empty or has an unexpected format.");
-      }
-      return data;
-    }).catch(error => {
-      databasePromise = undefined;
-      throw error;
-    });
-  }
-  return databasePromise;
-}
+// Fetch only small metadata; rows are retrieved in bounded native queries.
+function loadDatabase() { return invoke("city_metadata"); }
 const normalize = value => String(value ?? "").normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().trim();
 const caption = r => [r[1], r[2]].filter(Boolean).join(", ");
 const letter = name => { const c = normalize(name).charAt(0).toUpperCase(); return /[A-Z]/.test(c) ? c : "#"; };
@@ -46,6 +25,9 @@ export default function LocationPicker({ value, onApply, onPendingChange, disabl
   const [initialLetter, setInitialLetter] = useState("");
   const [open, setOpen] = useState(false);
   const [limit, setLimit] = useState(PAGE);
+  const [matches, setMatches] = useState([]);
+  const [more, setMore] = useState(false);
+  const [searching, setSearching] = useState(false);
   const [active, setActive] = useState(-1);
   const [pending, setPending] = useState(null);
   const [manual, setManual] = useState(false);
@@ -64,10 +46,26 @@ export default function LocationPicker({ value, onApply, onPendingChange, disabl
   useEffect(() => () => { request.current++; onPendingChange?.(false); }, [onPendingChange]);
   useEffect(() => { if (!open) return; const listener = e => { if (!wrapper.current?.contains(e.target)) setOpen(false); }; document.addEventListener("pointerdown", listener); return () => document.removeEventListener("pointerdown", listener); }, [open]);
   const countries = useMemo(() => Object.entries(db?.countries || fallbackCountries).sort((a,b) => a[1].localeCompare(b[1])), [db]);
-  const searchableCountries = useMemo(() => db ? [...new Map(db.rows.map(r => [r[3], r[2]])).entries()].sort((a,b) => a[1].localeCompare(b[1])) : [], [db]);
-  const index = useMemo(() => db ? db.rows.map((row, i) => ({ row, i, text: normalize([row[0],row[1],row[2],row[7]].join(" ")) })) : [], [db]);
-  const matches = useMemo(() => { const terms = normalize(query).split(/[\s,]+/).filter(Boolean); return index.filter(x => (!filter || x.row[3] === filter) && (!initialLetter || letter(x.row[0]) === initialLetter) && terms.every(term => x.text.includes(term))); }, [index, filter, query, initialLetter]);
-  const visible = matches.slice(0, limit);
+  const searchableCountries = useMemo(() => Object.entries(db?.searchableCountries || {}).sort((a,b) => a[1].localeCompare(b[1])), [db]);
+  useEffect(() => {
+    if (!db || !open || mode !== "manual") { setMatches([]); setMore(false); setSearching(false); return; }
+    let alive = true;
+    setSearching(true);
+    setMatches([]); setMore(false);
+    const timer = setTimeout(async () => {
+      try {
+        const terms = normalize(query).split(/[\s,]+/).filter(Boolean).slice(0,12);
+        const result = await invoke("search_cities", {country: filter, letter: initialLetter, terms, offset: limit-PAGE});
+        if (alive) {
+          setMatches(result.rows.map((row,i)=>({row,i:limit-PAGE+i})));
+          setMore(result.more); setLoadError("");
+        }
+      } catch (e) { if (alive) setLoadError(String(e)); }
+      finally { if (alive) setSearching(false); }
+    }, 120);
+    return () => { alive=false; clearTimeout(timer); };
+  }, [db,open,mode,query,filter,initialLetter,limit,loadAttempt]);
+  const visible = matches;
   const zones = useMemo(() => {
     const all = new Set(["UTC", systemTimeZone(), ...Object.keys(regions.zones), ...Object.values(db?.countryZones || {}).flat()]);
     if (pending?.timezone) all.add(pending.timezone);
@@ -94,16 +92,17 @@ export default function LocationPicker({ value, onApply, onPendingChange, disabl
     setLocating(true); setError(""); setStatus(""); onPendingChange?.(true);
     try {
       const coords = await getDevicePosition();
-      const data = await loadDatabase().then(data => {
-        if (token === request.current) { setDb(data); setLoadError(""); }
-        return data;
-      }).catch(e => {
-        if (token === request.current) setLoadError(e.message || String(e));
-        return null;
-      });
+      let nearest = null, available = true;
+      try {
+        const [metadata, match] = await Promise.all([
+          loadDatabase(), invoke("nearest_city", {latitude: coords.latitude, longitude: coords.longitude})
+        ]);
+        if (token !== request.current) return;
+        setDb(metadata); setLoadError(""); nearest = match;
+      } catch (e) { available = false; if (token === request.current) setLoadError(String(e)); }
       if (token !== request.current) return;
-      const result = deviceDraft(coords, data?.rows || []);
-      setPending(result.draft); setManual(true); setDeviceDetails({ ...result, databaseUnavailable: !data });
+      const result = deviceDraft(coords, nearest ? [nearest.row] : []);
+      setPending(result.draft); setManual(true); setDeviceDetails({ ...result, databaseUnavailable: !available });
     } catch (e) {
       if (token !== request.current) return;
       setError(e.message || String(e)); onPendingChange?.(false);
@@ -139,8 +138,8 @@ export default function LocationPicker({ value, onApply, onPendingChange, disabl
     </div>
     {open && db && <><div className="city-alphabet" aria-label="Browse cities by first letter"><button type="button" aria-pressed={!initialLetter} onClick={()=>{setInitialLetter("");setLimit(PAGE);setActive(-1);}}>All</button>{"ABCDEFGHIJKLMNOPQRSTUVWXYZ#".split("").map(c=><button type="button" key={c} aria-pressed={initialLetter===c} onClick={()=>{setInitialLetter(c);setQuery("");setLimit(PAGE);setActive(-1);if(list.current)list.current.scrollTop=0;}}>{c}</button>)}</div><div className="city-results" ref={list}>
       <div role="listbox" id={`${id}-list`} aria-label="Cities" >{visible.map(({row,i},n) => <div key={i}>{(n===0 || letter(row[0])!==letter(visible[n-1].row[0])) && <div className="city-letter" aria-hidden="true">{letter(row[0])}</div>}<button type="button" id={`${id}-option-${n}`} role="option" aria-selected={active===n} className={`city-option ${active===n?"active":""}`} onPointerMove={()=>setActive(n)} onClick={()=>selectRow(row)}><strong>{row[0]}</strong><small>{caption(row)} · {row[4]}, {row[5]}</small></button></div>)}</div>
-      {!matches.length && <p className="city-message">No matching cities. Try a different country or enter coordinates manually.</p>}
-      {visible.length < matches.length && <button type="button" className="city-more" onClick={()=>setLimit(n=>n+PAGE)}>Show more cities ({matches.length.toLocaleString()} matches)</button>}
+      {searching ? <p className="city-message">Searching…</p> : !matches.length && <p className="city-message">No matching cities. Try a different country or enter coordinates manually.</p>}
+      {!searching && <div className="city-actions">{limit>PAGE && <button type="button" className="city-more" onClick={()=>{setLimit(n=>n-PAGE);setActive(-1);if(list.current)list.current.scrollTop=0;}}>Previous 100</button>}{more && <button type="button" className="city-more" onClick={()=>{setLimit(n=>n+PAGE);setActive(-1);if(list.current)list.current.scrollTop=0;}}>Next 100</button>}</div>}
     </div></>}
     {loadError && <><p className="city-error">Could not load the offline city database. {loadError}</p><button type="button" className="city-link" disabled={disabled} onClick={() => setLoadAttempt(n => n + 1)}>Retry database</button></>}
     {!pending && <button type="button" className="city-link" disabled={disabled} onClick={manualEntry}>Enter location manually</button>}</>}

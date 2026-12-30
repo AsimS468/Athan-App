@@ -6,11 +6,7 @@ use tauri::{
 
 // Effects: restores the existing main window rather than creating another one.
 pub fn show_main(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.unminimize();
-        let _ = window.show();
-        let _ = window.set_focus();
-    }
+    crate::motion::show_main(app);
 }
 
 // Effects: creates the system tray icon and its Open Athan / Exit menu.
@@ -56,7 +52,7 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
     if window.label() == "main" {
         if let WindowEvent::CloseRequested { api, .. } = event {
             api.prevent_close();
-            let _ = window.hide();
+            crate::motion::request_close(window.app_handle());
         }
     }
 }
