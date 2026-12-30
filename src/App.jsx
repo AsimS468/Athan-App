@@ -189,23 +189,22 @@ function Icon({ name, size = 20, ...props }) {
 }
 
 const PRAYERS = [
-  { id: "fajr", name: "Fajr", time: "06:24", icon: "cloud", caption: "Dawn" },
-  { id: "dhuhr", name: "Dhuhr", time: "12:21", icon: "sun", caption: "Midday" },
-  { id: "asr", name: "Asr", time: "14:31", icon: "sun", caption: "Afternoon" },
+  { id: "fajr", name: "Fajr", icon: "cloud", caption: "Dawn" },
+  { id: "dhuhr", name: "Dhuhr", icon: "sun", caption: "Midday" },
+  { id: "asr", name: "Asr", icon: "sun", caption: "Afternoon" },
   {
     id: "maghrib",
     name: "Maghrib",
-    time: "16:48",
     icon: "sunset",
     caption: "Sunset",
   },
-  { id: "isha", name: "Isha", time: "18:15", icon: "moon", caption: "Night" },
+  { id: "isha", name: "Isha", icon: "moon", caption: "Night" },
 ];
 const DISPLAY_TIMES = [
   PRAYERS[0],
-  { id: "sunrise", name: "Sunrise", time: "07:51" },
+  { id: "sunrise", name: "Sunrise", },
   ...PRAYERS.slice(1),
-  { id: "qiyam", name: "Qiyaam", time: "01:53" },
+  { id: "qiyam", name: "Qiyaam", },
 ];
 const METHODS = [
   "ISNA (North America)",
@@ -281,7 +280,7 @@ const DEFAULTS = {
   highLatitude: "Middle of the night",
   fajrAngle: 15,
   ishaAngle: 15,
-  offsets: Object.fromEntries(PRAYERS.map((p) => [p.id, 0])),
+  offsets: Object.fromEntries(DISPLAY_TIMES.map((p) => [p.id, 0])),
   modes: {
     fajr: "athan",
     sunrise: "athan",
@@ -342,6 +341,7 @@ function loadSettings() {
   }
 }
 function formatTime(time, hour24) {
+  if (!time || time === "—") return "—";
   const [h, m] = time.split(":").map(Number);
   return hour24
     ? time
@@ -355,22 +355,6 @@ function durationText(seconds) {
   ]
     .map((n) => String(n).padStart(2, "0"))
     .join(":");
-}
-// Sample schedule only. The backend will replace this with actual timestamps.
-function previewClock(now, timezone) {
-  try {
-    const parts = new Intl.DateTimeFormat("en-CA", {
-      timeZone: timezone,
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-      hourCycle: "h23",
-    }).formatToParts(now);
-    const part = (key) => Number(parts.find((p) => p.type === key)?.value || 0);
-    return part("hour") * 3600 + part("minute") * 60 + part("second");
-  } catch {
-    return now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds();
-  }
 }
 function qiblahBearing(lat, lon) {
   if (String(lat).trim() === "" || String(lon).trim() === "") return null;
@@ -868,16 +852,6 @@ function MainApp({ setupEntrance = false }) {
       window.removeEventListener("drop", preventDrop);
     };
   }, []);
-  // Send the schedule to Rust once on launch and whenever the time zone changes.
-  // Rust keeps the tray countdown running without depending on browser timers.
-  useEffect(() => {
-    invoke("set_tray_schedule", {
-      timezone: savedSettings.timezone,
-      prayers: DISPLAY_TIMES.map(({ name, time }) => ({ name, time })),
-    }).catch((error) => {
-      console.error("Could not update tray schedule:", error);
-    });
-  }, [savedSettings.timezone]);
   // Send saved NORMAL settings, never developer overrides, to the background scheduler.
   // Wait for the persisted volume to load before the one-time startup sound.
   useEffect(() => {
@@ -886,6 +860,14 @@ function MainApp({ setupEntrance = false }) {
       location: Object.fromEntries(["city", "country", "latitude", "longitude", "timezone"].map(
         (key) => [key, String(savedSettings[key] ?? "")]
       )),
+      calculation: {
+        method: savedSettings.method,
+        madhab: savedSettings.madhab,
+        highLatitude: savedSettings.highLatitude,
+        fajrAngle: Number(savedSettings.fajrAngle),
+        ishaAngle: Number(savedSettings.ishaAngle),
+        offsets: Object.fromEntries(Object.entries(savedSettings.offsets).map(([k,v])=>[k, Math.trunc(Number(v) || 0)])),
+      },
       modes: savedSettings.modes,
       reciters: savedSettings.reciters,
       defaultRecording: savedSettings.defaultRecording,
@@ -901,37 +883,58 @@ function MainApp({ setupEntrance = false }) {
   }, [savedSettings.city, savedSettings.country, savedSettings.latitude,
       savedSettings.longitude, savedSettings.timezone, savedSettings.modes,
       savedSettings.reciters, savedSettings.defaultRecording, savedSettings.defaultFajrRecording,
-      savedSettings.dua, savedSettings.bismillah, savedSettings.notificationsEnabled, volumeReady]);
+      savedSettings.dua, savedSettings.bismillah, savedSettings.notificationsEnabled,
+      savedSettings.method, savedSettings.madhab, savedSettings.highLatitude,
+      savedSettings.fajrAngle, savedSettings.ishaAngle, savedSettings.offsets, volumeReady]);
 
-  const secondsNow = previewClock(now, settings.timezone);
-  const secondsFor = (p) => {
-    const [h, m] = p.time.split(":").map(Number);
-    return h * 3600 + m * 60;
-  };
-  const next = PRAYERS.find((p) => secondsFor(p) > secondsNow) || PRAYERS[0];
-  const nextTomorrow = secondsFor(next) <= secondsNow;
-  const remaining = secondsFor(next) - secondsNow + (nextTomorrow ? 86400 : 0);
-  // Current and upcoming prayer are derived from the sample schedule, not real calculations.
-  const current =
-    [...PRAYERS].reverse().find((p) => secondsFor(p) <= secondsNow) ||
-    PRAYERS[PRAYERS.length - 1];
-  const elapsed = (secondsNow - secondsFor(current) + 86400) % 86400;
-  const progress = Math.max(
-    0,
-    Math.min(100, (100 * elapsed) / (elapsed + remaining)),
-  );
-  const minutesLeft = Math.ceil(remaining / 60);
-  const remainingLabel =
-    [
-      Math.floor(minutesLeft / 60)
-        ? `${Math.floor(minutesLeft / 60)} hour${Math.floor(minutesLeft / 60) === 1 ? "" : "s"}`
-        : "",
-      minutesLeft % 60
-        ? `${minutesLeft % 60} minute${minutesLeft % 60 === 1 ? "" : "s"}`
-        : "",
-    ]
-      .filter(Boolean)
-      .join(" and ") || "less than a minute";
+  // Rust computes all dated times. The UI never computes its own schedule.
+  const [snapshot, setSnapshot] = useState(null);
+  const [scheduleError, setScheduleError] = useState("");
+  const scheduleKey = JSON.stringify([
+    savedSettings.latitude, savedSettings.longitude, savedSettings.timezone,
+    savedSettings.method, savedSettings.madhab, savedSettings.highLatitude,
+    savedSettings.fajrAngle, savedSettings.ishaAngle, savedSettings.offsets,
+    dev.context?.revision ?? null,
+  ]);
+  useEffect(() => {
+    if (!volumeReady) return;
+    let alive = true, timer;
+    setSnapshot(null); setScheduleError("");
+    async function refresh() {
+      try {
+        await alertQueue.current;
+        if (!alive) return;
+        const data = await invoke("get_prayer_schedule");
+        if (alive) { setSnapshot(data); setScheduleError(""); }
+      } catch (error) {
+        if (alive) { setSnapshot(null); setScheduleError(String(error)); }
+      } finally {
+        if (alive) timer = setTimeout(refresh, 1000);
+      }
+    }
+    refresh();
+    return () => { alive = false; clearTimeout(timer); };
+  }, [scheduleKey, volumeReady]);
+  const events = snapshot?.events ?? [];
+  const scheduleToday = DISPLAY_TIMES.map(p => {
+    const e = events.find(e => e.localDate === snapshot?.date && e.name === p.name);
+    return { ...p, time: e?.time ?? "—", estimated: !!e?.estimated, timestampMs: e?.timestampMs };
+  });
+  const obligatory = events.filter(e => PRAYERS.some(p=>p.name === e.name));
+  const instant = now.getTime();
+  const nextEvent = obligatory.find(e=>e.timestampMs>instant);
+  const currentEvent = [...obligatory].reverse().find(e=>e.timestampMs<=instant);
+  const view = e => e ? { ...PRAYERS.find(p=>p.name===e.name), ...e } : {id:"",name:"Prayer times",time:"—"};
+  const next = view(nextEvent), current = view(currentEvent);
+  const remaining = nextEvent ? Math.max(0, Math.ceil((nextEvent.timestampMs-instant)/1000)) : 0;
+  const elapsed = currentEvent ? Math.max(0,(instant-currentEvent.timestampMs)/1000) : 0;
+  const progress = elapsed+remaining > 0 ? Math.max(0,Math.min(100,100*elapsed/(elapsed+remaining))) : 0;
+  const hoursLeft = Math.floor(remaining/3600), minutesLeft = Math.floor(remaining%3600/60);
+  const remainingLabel = remaining < 60 ? "a few seconds" : [
+    hoursLeft ? `${hoursLeft} hour${hoursLeft===1?"":"s"}` : "",
+    minutesLeft ? `${minutesLeft} minute${minutesLeft===1?"":"s"}` : "",
+  ].filter(Boolean).join(" and ");
+  const estimatedToday = scheduleToday.some(p=>p.estimated);
   const formatDate = (options, locale = "en-CA") => {
     try {
       return new Intl.DateTimeFormat(locale, {
@@ -1094,7 +1097,7 @@ function MainApp({ setupEntrance = false }) {
             <div className="dashboard-left">
               <section
                 className="reference-hero ornament-panel"
-                aria-label="Current prayer preview"
+                aria-label="Current prayer"
               >
                 <Lattice className="corner-pattern corner-tl" />
                 <Lattice className="corner-pattern corner-tr" />
@@ -1156,7 +1159,8 @@ function MainApp({ setupEntrance = false }) {
                     <span />
                   </div>
                   <p className="next-message">
-                    Next is {next.name} after {remainingLabel}.
+                    {scheduleError ? "Prayer times unavailable. Check location and calculation settings." : nextEvent ? `Next is ${next.name} after ${remainingLabel}.` : "Calculating prayer times…"}
+                    {estimatedToday && <small style={{display:"block",opacity:.8}}>~ Estimated high-latitude times</small>}
                   </p>
                 </div>
               </section>
@@ -1243,17 +1247,17 @@ function MainApp({ setupEntrance = false }) {
             </div>
             <section
               className="reference-schedule ornament-panel"
-              aria-label="Prayer schedule preview"
+              aria-label="Prayer schedule"
             >
-              {DISPLAY_TIMES.map((p) => (
+              {scheduleToday.map((p) => (
                 <div
                   className={`reference-row ${p.id === current.id ? "current-row" : ""}`}
                   key={p.id}
                 >
                   <span className="reference-name">{p.name}</span>
                   {mode(p)}
-                  <time className="reference-time">
-                    {formatTime(p.time, settings.hour24)}
+                  <time className="reference-time" title={p.estimated ? "Estimated high-latitude time" : p.time === "—" ? "Time unavailable" : undefined}>
+                    {p.estimated ? "~" : ""}{formatTime(p.time, settings.hour24)}
                   </time>
                 </div>
               ))}
@@ -1329,21 +1333,14 @@ function MainApp({ setupEntrance = false }) {
                 {dev.context && <p className="muted">Dev Mode is active. These fields edit your normal saved location; the simulated location is controlled in the Dev window.</p>}
                 <p className="muted">
                   Use your computer’s location or choose a city anywhere in the world.
-                  The saved coordinates determine the Qiblah direction and will be used for prayer calculations.
+                  The saved coordinates determine the Qiblah direction and prayer times.
                 </p>
                 <LocationPicker value={savedSettings} onApply={location => {
                   setSettings(old => ({ ...old, ...location }));
                   setNotice("Location saved.");
                 }} />
-                <SettingRow
-                  title="Automatic daylight saving"
-                  description="Preference for the future calculation engine."
-                >
-                  <Toggle
-                    label="Automatic daylight saving"
-                    checked={settings.automaticTime}
-                    onChange={(v) => update("automaticTime", v)}
-                  />
+                <SettingRow title="Daylight saving time" description="Automatically follows the selected IANA time zone, including historical and fractional offsets.">
+                  <span className="gold-text">Automatic</span>
                 </SettingRow>
                 <SettingRow
                   title="24-hour clock"
@@ -1370,7 +1367,7 @@ function MainApp({ setupEntrance = false }) {
                 <section className="panel settings-panel">
                   <h2>Calculation authority</h2>
                   <p className="muted">
-                    Choose the convention used to determine Fajr and Isha.
+                    Choose the convention used to determine Fajr and Isha. High-latitude estimates are marked with ~. If sunrise or sunset does not occur, the fallback uses a reference latitude of 48.5°. If Isha and Fajr coincide, the one-seventh rule separates them.
                   </p>
                   <Field label="Method">
                     <Select
@@ -1420,9 +1417,9 @@ function MainApp({ setupEntrance = false }) {
                 <section className="panel settings-panel">
                   <h2>Manual adjustments</h2>
                   <p className="muted">
-                    Offsets in minutes, applied by the future backend.
+                    Offsets in minutes, applied to calculated prayer times. Use your local mosque timetable to check adjustments.
                   </p>
-                  {PRAYERS.map((p) => (
+                  {DISPLAY_TIMES.map((p) => (
                     <SettingRow key={p.id} title={p.name}>
                       <input
                         aria-label={`${p.name} offset in minutes`}

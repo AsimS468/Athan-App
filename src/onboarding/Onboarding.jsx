@@ -290,7 +290,7 @@ export default function Onboarding({ defaults, methods, icon, onComplete }) {
                   ))}
                 </select>
               </Field>
-              <p className="setup-small">This saves your preference only. Real calculations will be added later.</p>
+              <p className="setup-small">This method determines your calculated Fajr and Isha times.</p>
             </>
           )}
 

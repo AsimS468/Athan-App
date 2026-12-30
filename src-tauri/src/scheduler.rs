@@ -1,4 +1,4 @@
-//! Native recurring prayer alerts. No astronomical calculations here.
+//! Native dated prayer alerts, using the shared offline calculator.
 use crate::runtime::{self, Context, Location};
 use chrono::{DateTime, NaiveDate, Utc};
 use chrono_tz::Tz;
@@ -19,6 +19,7 @@ const MAX_INTERVAL_MS: i64 = 10_000;
 #[serde(rename_all = "camelCase")]
 pub struct AlertPreferences {
     location: Location,
+    calculation: crate::prayer::Options,
     modes: HashMap<String, String>,
     reciters: HashMap<String, String>,
     default_recording: String,
@@ -57,6 +58,37 @@ pub fn set_alert_preferences(app: AppHandle, state: State<'_, AlertState>, prefe
         }
     }
     Ok(())
+}
+
+// Shared snapshot for the UI, tray and Dev jump. Clone before calculating;
+// never hold the preference lock during astronomy or notification delivery.
+fn preferences(app: &AppHandle) -> Option<AlertPreferences> {
+    let state = app.try_state::<AlertState>()?;
+    let saved = state.0.lock().ok()?;
+    saved.clone()
+}
+#[cfg(athan_dev)]
+pub(crate) fn calculation_options(app: &AppHandle) -> Option<crate::prayer::Options> {
+    Some(preferences(app)?.calculation)
+}
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScheduleSnapshot {
+    pub date: String,
+    pub now_ms: i64,
+    pub events: Vec<crate::prayer::Event>,
+}
+pub(crate) fn schedule_snapshot(app: &AppHandle) -> Result<ScheduleSnapshot, String> {
+    let prefs = preferences(app).ok_or("Prayer settings not loaded yet")?;
+    let context = runtime::effective_context(app, prefs.location);
+    let tz: Tz = context.location.timezone.parse().map_err(|_| "Invalid time zone")?;
+    let date = context.utc().with_timezone(&tz).date_naive().format("%Y-%m-%d").to_string();
+    let events = runtime::events(&context, &prefs.calculation)?;
+    Ok(ScheduleSnapshot { date, now_ms: context.now_ms, events })
+}
+#[tauri::command]
+pub fn get_prayer_schedule(app: AppHandle) -> Result<ScheduleSnapshot, String> {
+    schedule_snapshot(&app)
 }
 
 // Effects: use the current preferences at natural Athan completion. A disabled
@@ -175,27 +207,26 @@ pub fn start(app: &AppHandle) {
     app.manage(AlertState::default());
     let app = app.clone();
     thread::spawn(move || {
-        let mut previous: Option<Context> = None;
+        let mut previous: Option<(Context, crate::prayer::Options)> = None;
         let mut real_fired: HashSet<(NaiveDate, &'static str)> = HashSet::new();
         let mut dev_fired: HashSet<(NaiveDate, &'static str)> = HashSet::new();
         loop {
             let preferences = app.state::<AlertState>().0.lock().ok().and_then(|p| p.clone());
             if let Some(preferences) = preferences {
                 let current = runtime::effective_context(&app, preferences.location.clone());
-                if let Some(last) = previous.as_ref() {
-                    if same_clock(last, &current) {
+                if let Some((last, last_options)) = previous.as_ref() {
+                    if same_clock(last, &current) && last_options == &preferences.calculation {
                         if let Ok(tz) = current.location.timezone.parse::<Tz>() {
-                            let last_date = last.utc().with_timezone(&tz).date_naive();
-                            let date = current.utc().with_timezone(&tz).date_naive();
                             if current.now_ms > last.now_ms && current.now_ms.saturating_sub(last.now_ms) <= MAX_INTERVAL_MS {
-                                let dates = if last_date == date { vec![date] } else { vec![last_date, date] };
-                                for day in dates {
-                                    for prayer in PRAYERS {
-                                        // This is the same provider used by Dev's 5-second jump.
-                                        let Ok(target) = runtime::prayer_at(&app, &current, day, prayer) else { continue; };
-                                        if crossed(last.now_ms, current.now_ms, target.timestamp_millis()) {
+                                if let Ok(events) = runtime::events(&current, &preferences.calculation) {
+                                    for event in events {
+                                        if crossed(last.now_ms, current.now_ms, event.timestamp_ms) {
                                             let fired = if current.simulated { &mut dev_fired } else { &mut real_fired };
-                                            if fired.insert((day, prayer)) { alert(&app, &preferences, prayer, target, tz); }
+                                            if fired.insert((event.date, event.name)) {
+                                                if let Some(target) = DateTime::from_timestamp_millis(event.timestamp_ms) {
+                                                    alert(&app, &preferences, event.name, target, tz);
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -203,7 +234,7 @@ pub fn start(app: &AppHandle) {
                         }
                     } else { dev_fired.clear(); }
                 }
-                previous = Some(current);
+                previous = Some((current, preferences.calculation.clone()));
             } else { previous = None; }
             thread::sleep(Duration::from_millis(200));
         }

@@ -1,11 +1,11 @@
 // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
 //npm run tauri dev
-
 mod audio;
 mod desktop;
 mod settings;
 mod tray_countdown;
 mod runtime;
+mod prayer;
 mod player;
 mod scheduler;
 mod onboarding;
@@ -45,7 +45,7 @@ pub fn run() {
     #[cfg(athan_dev)]
     let builder = builder.invoke_handler(tauri::generate_handler![
         greet, audio::list_recordings, audio::import_athan, audio::read_recording,
-        settings::get_volume, settings::set_volume, tray_countdown::set_tray_schedule,
+        settings::get_volume, settings::set_volume, scheduler::get_prayer_schedule,
         scheduler::set_alert_preferences, player::preview_recording,
         onboarding::setup_completed, onboarding::finish_setup, onboarding::test_setup_notification,
         onboarding::set_launch_on_startup, onboarding::launch_on_startup_status,
@@ -60,7 +60,7 @@ pub fn run() {
             audio::read_recording,
             settings::get_volume,
             settings::set_volume,
-            tray_countdown::set_tray_schedule,
+            scheduler::get_prayer_schedule,
         scheduler::set_alert_preferences, player::preview_recording,
         onboarding::setup_completed, onboarding::finish_setup, onboarding::test_setup_notification,
         onboarding::set_launch_on_startup, onboarding::launch_on_startup_status,
@@ -69,3 +69,4 @@ pub fn run() {
     builder.run(tauri::generate_context!())
         .expect("error while running Athan");
 }
+
