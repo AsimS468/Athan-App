@@ -1,0 +1,80 @@
+/* Only motion; preserve the existing layout, Dubai font and ambient glow. */
+/* Home and sidebar already use the original setup-home-entering rules in
+   setup-transition.css. Reuse those rules for launches and native restores. */
+.athan-app.setup-home-entering .main-content:not(.home-content) > :is(.back-link,.settings-heading,.panel,.saved-line) {
+  animation: athan-page-settle 520ms cubic-bezier(.18,.83,.26,1) both;
+  animation-delay: 90ms;
+}
+.athan-app.setup-home-entering .main-content:not(.home-content) > .settings-heading { animation-delay: 140ms; }
+.athan-app.setup-home-entering .main-content:not(.home-content) > .panel { animation-delay: 220ms; }
+.athan-app.setup-home-entering .main-content:not(.home-content) > .panel:nth-child(n+4) { animation-delay: 290ms; }
+.athan-app.setup-home-entering .main-content:not(.home-content) > .saved-line { animation-delay: 330ms; }
+/* Page changes use a quicker version of the same entrance. Keep sidebar and
+   background mounted, preserving focus, glow and normal layout. */
+.athan-app .athan-page-entering:not(.home-content) > :is(.back-link,.settings-heading,.panel,.saved-line),
+.athan-app .athan-page-entering.home-content .ornament-panel {
+  animation: athan-page-settle 470ms cubic-bezier(.18,.83,.26,1) both;
+  animation-delay: var(--page-delay, 35ms);
+}
+.athan-page-entering .settings-heading { --page-delay: 55ms; }
+.athan-page-entering .panel { --page-delay: 105ms; }
+.athan-page-entering .panel:nth-child(4) { --page-delay: 155ms; }
+.athan-page-entering .panel:nth-child(n+5) { --page-delay: 205ms; }
+.athan-page-entering .saved-line { --page-delay: 245ms; }
+.athan-page-entering .reference-hero { --page-delay: 35ms; }
+.athan-page-entering .reference-schedule { --page-delay: 90ms; }
+.athan-page-entering .reference-player { --page-delay: 145ms; }
+.athan-page-entering .reference-location { --page-delay: 200ms; }
+.athan-page-entering .reference-settings { --page-delay: 255ms; }
+.athan-page-entering .reference-row,
+.athan-page-entering .quick-field {
+  animation: athan-page-detail 390ms cubic-bezier(.18,.83,.26,1) both;
+  animation-delay: var(--page-detail-delay, 180ms);
+}
+.athan-page-entering .reference-row:nth-child(2) { --page-detail-delay: 215ms; }
+.athan-page-entering .reference-row:nth-child(3) { --page-detail-delay: 250ms; }
+.athan-page-entering .reference-row:nth-child(4) { --page-detail-delay: 285ms; }
+.athan-page-entering .reference-row:nth-child(5) { --page-detail-delay: 320ms; }
+.athan-page-entering .reference-row:nth-child(6) { --page-detail-delay: 355ms; }
+.athan-page-entering .reference-row:nth-child(7) { --page-detail-delay: 390ms; }
+.athan-page-entering .quick-field:nth-child(1) { --page-detail-delay: 320ms; }
+.athan-page-entering .quick-field:nth-child(2) { --page-detail-delay: 360ms; }
+.athan-page-entering .quick-field:nth-child(3) { --page-detail-delay: 400ms; }
+.athan-app .drawer-open .nav-item { animation: athan-page-detail 290ms ease-out 40ms both; }
+.athan-app .drawer-open nav > div:nth-child(2n) .nav-item { animation-delay: 85ms; }
+.athan-app .drawer-open nav > div:nth-child(3n) .nav-item { animation-delay: 125ms; }
+@keyframes athan-page-settle {
+  0% { opacity:0; transform:translateY(-12px) scale(.95); }
+  76% { opacity:1; transform:translateY(1px) scale(1.004); }
+  100% { opacity:1; transform:none; }
+}
+@keyframes athan-page-detail {
+  from { opacity:0; transform:translateY(-6px) scale(.98); }
+  to { opacity:1; transform:none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .athan-app.setup-home-entering .main-content:not(.home-content) > :is(.back-link,.settings-heading,.panel,.saved-line),
+  .athan-app .athan-page-entering:not(.home-content) > :is(.back-link,.settings-heading,.panel,.saved-line),
+  .athan-app .athan-page-entering.home-content .ornament-panel,
+  .athan-page-entering .reference-row,.athan-page-entering .quick-field,
+  .athan-app .drawer-open .nav-item { animation:none !important; }
+}
+
+/* The inactive surface is deliberately empty, not a frozen dashboard.
+   Apply immediately on the browser visibility signal while React unmounts.
+   Do not use display:none for the document itself: IPC must remain alive. */
+html.athan-ui-inactive, html.athan-ui-inactive body,
+html.athan-ui-inactive #root {
+  background: #12140f !important;
+}
+html.athan-ui-inactive #root > * {
+  visibility: hidden !important;
+}
+html.athan-ui-inactive #root *,
+html.athan-ui-inactive #root *::before,
+html.athan-ui-inactive #root *::after {
+  animation-play-state: paused !important;
+  transition: none !important;
+}
+html #root:empty { min-height: 100dvh; background: #12140f; }
+html.athan-ui-inactive #root > .athan-ui-failure { visibility: visible !important; }

@@ -1,11 +1,11 @@
-// Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-//npm run tauri dev
 mod audio;
 mod desktop;
 mod settings;
 mod tray_countdown;
 mod runtime;
 mod prayer;
+mod monthly;
+mod motion;
 mod player;
 mod scheduler;
 mod onboarding;
@@ -35,6 +35,7 @@ pub fn run() {
             desktop::setup(app)?;
             player::start(app.handle());
             scheduler::start(app.handle());
+            motion::start(app.handle());
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -45,7 +46,8 @@ pub fn run() {
     #[cfg(athan_dev)]
     let builder = builder.invoke_handler(tauri::generate_handler![
         greet, audio::list_recordings, audio::import_athan, audio::read_recording,
-        settings::get_volume, settings::set_volume, scheduler::get_prayer_schedule,
+        settings::get_volume, settings::set_volume, scheduler::get_prayer_schedule, scheduler::get_monthly_prayer_schedule,
+        motion::main_ui_ready, motion::main_ui_visible,
         scheduler::set_alert_preferences, player::preview_recording,
         onboarding::setup_completed, onboarding::finish_setup, onboarding::test_setup_notification,
         onboarding::set_launch_on_startup, onboarding::launch_on_startup_status,
@@ -60,7 +62,8 @@ pub fn run() {
             audio::read_recording,
             settings::get_volume,
             settings::set_volume,
-            scheduler::get_prayer_schedule,
+            scheduler::get_prayer_schedule, scheduler::get_monthly_prayer_schedule,
+        motion::main_ui_ready, motion::main_ui_visible,
         scheduler::set_alert_preferences, player::preview_recording,
         onboarding::setup_completed, onboarding::finish_setup, onboarding::test_setup_notification,
         onboarding::set_launch_on_startup, onboarding::launch_on_startup_status,
@@ -69,4 +72,3 @@ pub fn run() {
     builder.run(tauri::generate_context!())
         .expect("error while running Athan");
 }
-

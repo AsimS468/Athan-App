@@ -4,13 +4,29 @@ import regions from "../onboarding/zones.json";
 import { deviceDraft, getDevicePosition, systemTimeZone } from "./device-location.mjs";
 const fallbackCountries = Object.fromEntries(regions.countries.map(code => [code, new Intl.DisplayNames(["en"], {type:"region"}).of(code)]));
 
-// Load the local database only when a location page is opened.
+// Fetch a bundled, offline asset instead of importing a large JSON module.
+// Vite copies public/location/cities.json into the production frontend.
 let databasePromise;
 function loadDatabase() {
-  return databasePromise ??= import("./cities.json").then(module => module.default).catch(error => {
-    databasePromise = undefined;
-    throw error;
-  });
+  if (!databasePromise) {
+    const url = `${import.meta.env.BASE_URL}location/cities.json`;
+    databasePromise = fetch(url).then(async response => {
+      if (!response.ok) throw new Error(`City database could not be read (HTTP ${response.status}). Check public/location/cities.json.`);
+      const text = await response.text();
+      if (text.startsWith("version https://git-lfs.github.com/spec/v1")) throw new Error("The city database is a Git LFS pointer, not JSON. Retrieve the actual file with git lfs pull.");
+      let data;
+      try { data = JSON.parse(text); }
+      catch { throw new Error("Invalid city database JSON. Check public/location/cities.json and restore the original dataset if needed."); }
+      if (!Array.isArray(data?.rows) || !data.rows.length || !data.rows.every(row => Array.isArray(row) && row.length >= 8)) {
+        throw new Error("City database is empty or has an unexpected format.");
+      }
+      return data;
+    }).catch(error => {
+      databasePromise = undefined;
+      throw error;
+    });
+  }
+  return databasePromise;
 }
 const normalize = value => String(value ?? "").normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().trim();
 const caption = r => [r[1], r[2]].filter(Boolean).join(", ");
@@ -24,6 +40,7 @@ const PAGE = 100;
 export default function LocationPicker({ value, onApply, onPendingChange, disabled = false }) {
   const [db, setDb] = useState(null);
   const [loadError, setLoadError] = useState("");
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [filter, setFilter] = useState("");
   const [query, setQuery] = useState("");
   const [initialLetter, setInitialLetter] = useState("");
@@ -42,7 +59,7 @@ export default function LocationPicker({ value, onApply, onPendingChange, disabl
   
   const list = useRef(null);
   const id = useId();
-  useEffect(() => { let alive = true; loadDatabase().then(data => { if (alive) setDb(data); }).catch(e => { if (alive) setLoadError(String(e)); }); return () => { alive = false; }; }, []);
+  useEffect(() => { let alive = true; setLoadError(""); loadDatabase().then(data => { if (alive) { setDb(data); setLoadError(""); } }).catch(e => { if (alive) setLoadError(e.message || String(e)); }); return () => { alive = false; }; }, [loadAttempt]);
   // Do not leave the onboarding navigation locked when the selector unmounts.
   useEffect(() => () => { request.current++; onPendingChange?.(false); }, [onPendingChange]);
   useEffect(() => { if (!open) return; const listener = e => { if (!wrapper.current?.contains(e.target)) setOpen(false); }; document.addEventListener("pointerdown", listener); return () => document.removeEventListener("pointerdown", listener); }, [open]);
@@ -77,10 +94,16 @@ export default function LocationPicker({ value, onApply, onPendingChange, disabl
     setLocating(true); setError(""); setStatus(""); onPendingChange?.(true);
     try {
       const coords = await getDevicePosition();
-      const data = await loadDatabase().catch(() => null);
+      const data = await loadDatabase().then(data => {
+        if (token === request.current) { setDb(data); setLoadError(""); }
+        return data;
+      }).catch(e => {
+        if (token === request.current) setLoadError(e.message || String(e));
+        return null;
+      });
       if (token !== request.current) return;
       const result = deviceDraft(coords, data?.rows || []);
-      setPending(result.draft); setManual(true); setDeviceDetails(result);
+      setPending(result.draft); setManual(true); setDeviceDetails({ ...result, databaseUnavailable: !data });
     } catch (e) {
       if (token !== request.current) return;
       setError(e.message || String(e)); onPendingChange?.(false);
@@ -119,12 +142,12 @@ export default function LocationPicker({ value, onApply, onPendingChange, disabl
       {!matches.length && <p className="city-message">No matching cities. Try a different country or enter coordinates manually.</p>}
       {visible.length < matches.length && <button type="button" className="city-more" onClick={()=>setLimit(n=>n+PAGE)}>Show more cities ({matches.length.toLocaleString()} matches)</button>}
     </div></>}
-    {loadError && <p className="city-error">Could not load the offline city database. {loadError}</p>}
+    {loadError && <><p className="city-error">Could not load the offline city database. {loadError}</p><button type="button" className="city-link" disabled={disabled} onClick={() => setLoadAttempt(n => n + 1)}>Retry database</button></>}
     {!pending && <button type="button" className="city-link" disabled={disabled} onClick={manualEntry}>Enter location manually</button>}</>}
     {!pending && error && <p className="city-error" role="alert">{error}</p>}
     {pending && <div className="city-edit">
       <p className="city-selected">{mode === "device" ? "Detected location — review before saving" : manual ? "Manual location" : formatPlace(pending)}</p>
-      {deviceDetails && <p className="city-message">{deviceDetails.accuracy !== null ? `Reported accuracy: ${deviceDetails.accuracy >= 1000 ? (deviceDetails.accuracy/1000).toFixed(1)+" km" : Math.round(deviceDetails.accuracy)+" m"}. ` : ""}{deviceDetails.match ? `Suggested place is ${deviceDetails.match.distanceKm.toFixed(1)} km from the detected point. Verify the city, region and country; the nearest database city may not be your actual city.` : "No nearby city could be suggested. Enter the city and country yourself."}</p>}
+      {deviceDetails && <p className="city-message">{deviceDetails.accuracy !== null ? `Reported accuracy: ${deviceDetails.accuracy >= 1000 ? (deviceDetails.accuracy/1000).toFixed(1)+" km" : Math.round(deviceDetails.accuracy)+" m"}. ` : ""}{deviceDetails.match ? `Suggested place is ${deviceDetails.match.distanceKm.toFixed(1)} km from the detected point. Verify the city, region and country; the nearest database city may not be your actual city.` : deviceDetails.databaseUnavailable ? "The offline database failed to load. Your coordinates are available, but city matching is unavailable. Enter the city and country yourself or retry device location after fixing the database." : "No nearby city could be suggested. Enter the city and country yourself."}</p>}
       <div className="city-details">
         {manual && <><label className="city-field"><span>City</span><input value={pending.city} onChange={e=>edit("city",e.target.value)}/></label><label className="city-field"><span>Country</span><select value={pending.countryCode} onChange={e=>chooseCountry(e.target.value)}><option value="">Select country</option>{countries.map(([code,name])=><option key={code} value={code}>{name}</option>)}</select></label></>}
         <label className="city-field"><span>Province / state / territory (if applicable)</span><input value={pending.province} onChange={e=>edit("province",e.target.value)} placeholder="Optional"/></label>

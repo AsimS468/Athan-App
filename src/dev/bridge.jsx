@@ -11,37 +11,25 @@ export function isDevWindow() {
 export { DevWindow };
 
 // Effects: read native simulation state. Rust remains the source of truth.
-export function useDev(settings) {
+export function useDev(settings, active = true) {
   const [context, setContext] = useState(null);
   const [available, setAvailable] = useState(false);
   useEffect(() => {
-    let stopped = false;
-    let timer;
-
+    if (!active) return;
+    let stopped = false, timer;
     async function refresh() {
-        try {
-            const next = await invoke("dev_context");
-
-            if (!stopped) {
-                setContext(next);
-                setAvailable(true);
-                timer = setTimeout(refresh, 500);
-            }
-        } catch {
-            if (!stopped) {
-                setAvailable(false);
-                setContext(null);
-            }
-        }
+      try {
+        const next = await invoke("dev_context");
+        if (!stopped) { setContext(next); setAvailable(true); }
+      } catch {
+        if (!stopped) { setAvailable(false); setContext(null); }
+        return;
+      }
+      if (!stopped) timer = setTimeout(refresh, 500);
     }
-
     refresh();
-
-    return () => {
-        stopped = true;
-        clearTimeout(timer);
-    };
-  }, []);
+    return () => { stopped = true; clearTimeout(timer); };
+  }, [active]);
   return {
     available, context,
     open: () => invoke("dev_open", { location: Object.fromEntries(

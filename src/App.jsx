@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { useWindowActivity } from "./window-activity.js";
+import MonthlyCalendar from "./calendar/MonthlyCalendar.jsx";
+import "./app-motion.css";
 import "./App.css";
 import Onboarding from "./onboarding/Onboarding.jsx";
 import LocationPicker from "./location/LocationPicker.jsx";
@@ -569,66 +572,6 @@ function Rosette() {
     </svg>
   );
 }
-function CalendarPage({ today }) {
-  const [month, setMonth] = useState(
-    () => new Date(today.getFullYear(), today.getMonth(), 1),
-  );
-  const days = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
-  return (
-    <section className="panel settings-panel">
-      <div className="calendar-heading">
-        <button
-          className="icon-button"
-          aria-label="Previous month"
-          onClick={() =>
-            setMonth((m) => new Date(m.getFullYear(), m.getMonth() - 1, 1))
-          }
-        >
-          ‹
-        </button>
-        <h2>
-          {month.toLocaleDateString("en-CA", {
-            month: "long",
-            year: "numeric",
-          })}
-        </h2>
-        <button
-          className="icon-button"
-          aria-label="Next month"
-          onClick={() =>
-            setMonth((m) => new Date(m.getFullYear(), m.getMonth() + 1, 1))
-          }
-        >
-          ›
-        </button>
-      </div>
-      <div className="calendar-grid">
-        {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d) => (
-          <span key={d} className="muted">
-            {d}
-          </span>
-        ))}
-        {Array.from({ length: month.getDay() }, (_, i) => (
-          <span key={`blank-${i}`} />
-        ))}
-        {Array.from({ length: days }, (_, i) => (
-          <span
-            key={i}
-            className={
-              today.getFullYear() === month.getFullYear() &&
-              today.getMonth() === month.getMonth() &&
-              today.getDate() === i + 1
-                ? "calendar-today"
-                : ""
-            }
-          >
-            {i + 1}
-          </span>
-        ))}
-      </div>
-    </section>
-  );
-}
 // A drop area accepts files only for its own prayer category.
 const AUDIO_ACCEPT = ".mp3,.wav,.ogg,.oga,.opus,.m4a,.m4b,.aac,.flac,.wma,.asf,.aif,.aiff,.aifc,.alac,.caf,.mka,.mp2,.mp1,.amr,.ac3,.eac3,.au,.ape,.wv,.tta,.mpc,.spx,.m4r,.webm,.mp4";
 const MAX_AUDIO_BYTES = 50 * 1024 * 1024;
@@ -691,14 +634,25 @@ function encodeFileName(name) {
   ).join("");
 }
 
-function MainApp({ setupEntrance = false }) {
-  // Only the completed setup wizard can request this one-time entrance.
-  const [enteringHome, setEnteringHome] = useState(setupEntrance);
+function MainApp({ activity }) {
+  // Keep only the nonvisual React state alive while the window is hidden.
+  // A new visibility epoch mounts the visuals with the entrance class already
+  // present; there is no fully painted dashboard before the animation begins.
+  const { active, epoch, showPrepared } = activity;
+  const [prepared, setPrepared] = useState(false);
+  const [renderEpoch, setRenderEpoch] = useState(-1);
+  const [finishedEpoch, setFinishedEpoch] = useState(-1);
+  const [pageMotion, setPageMotion] = useState(false);
+  const polling = active || !prepared;
+  const showVisuals = active && prepared && renderEpoch === epoch;
+  const enteringHome = showVisuals && finishedEpoch !== epoch;
   useEffect(() => {
     if (!enteringHome) return;
-    const timer = window.setTimeout(() => setEnteringHome(false), 1400);
+    const timer = window.setTimeout(() => setFinishedEpoch(epoch), 1400);
     return () => window.clearTimeout(timer);
-  }, [enteringHome]);
+  }, [enteringHome, epoch]);
+  useEffect(() => { if (!active) setPageMotion(false); }, [active]);
+  const calendarMemory = useRef(null);
   const [savedSettings, setSettings] = useState(() => {
     const saved = loadSettings();
     if (saved.useDeviceTimezone) saved.timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || saved.timezone;
@@ -709,9 +663,14 @@ function MainApp({ setupEntrance = false }) {
     invoke("launch_on_startup_status").then(enabled=>{if(alive)setSettings(old=>({...old,autoStart:enabled}));}).catch(e=>console.error("Startup status:",e));
     return ()=>{alive=false;};
   },[]);
-  const dev = useDev(savedSettings);
+  const dev = useDev(savedSettings, polling);
   const settings = dev.context ? { ...savedSettings, ...dev.context.location } : savedSettings;
   const [page, setPage] = useState("home");
+  useEffect(() => {
+    if (!active || !pageMotion) return;
+    const timer = window.setTimeout(() => setPageMotion(false), 1050);
+    return () => window.clearTimeout(timer);
+  }, [page, pageMotion, active]);
   const [drawer, setDrawer] = useState(false);
   const [realNow, setNow] = useState(() => new Date());
   const now = dev.context ? new Date(dev.context.nowMs) : realNow;
@@ -735,9 +694,11 @@ function MainApp({ setupEntrance = false }) {
   const updateMap = (key, id, value) =>
     setSettings((prev) => ({ ...prev, [key]: { ...prev[key], [id]: value } }));
   useEffect(() => {
+    if (!polling) return;
+    setNow(new Date());
     const timer = setInterval(() => setNow(new Date()), 1000);
     return () => clearInterval(timer);
-  }, []);
+  }, [polling]);
   useEffect(() => {
     try {
       localStorage.setItem("athan-ui-settings-v1", JSON.stringify(savedSettings));
@@ -793,6 +754,7 @@ function MainApp({ setupEntrance = false }) {
 
   // React only displays the native player's status. Playback never depends on this poll.
   useEffect(() => {
+    if (!polling) return;
     let stopped = false, timer;
     async function refresh() {
       try {
@@ -806,12 +768,12 @@ function MainApp({ setupEntrance = false }) {
     }
     refresh();
     return () => { stopped = true; clearTimeout(timer); };
-  }, []);
+  }, [polling]);
   useEffect(() => {
     if (player.error) setNotice(player.error);
   }, [player.error]);
   useEffect(() => {
-    if (!drawer) return;
+    if (!showVisuals || !drawer) return;
     const previous = document.activeElement;
     drawerRef.current?.focus();
     const handler = (e) => {
@@ -822,7 +784,7 @@ function MainApp({ setupEntrance = false }) {
       window.removeEventListener("keydown", handler);
       previous?.focus?.();
     };
-  }, [drawer]);
+  }, [drawer, showVisuals]);
   useEffect(() => {
     if (!notice) return;
     const timer = setTimeout(() => setNotice(""), 5000);
@@ -897,24 +859,35 @@ function MainApp({ setupEntrance = false }) {
     dev.context?.revision ?? null,
   ]);
   useEffect(() => {
-    if (!volumeReady) return;
+    if (!volumeReady || !polling) return;
     let alive = true, timer;
-    setSnapshot(null); setScheduleError("");
+    // Retain the last snapshot in memory, but wait for a fresh one before
+    // mounting a restored dashboard.
+    setScheduleError("");
     async function refresh() {
       try {
         await alertQueue.current;
         if (!alive) return;
         const data = await invoke("get_prayer_schedule");
-        if (alive) { setSnapshot(data); setScheduleError(""); }
+        if (alive) { setSnapshot(data); setScheduleError(""); setNow(new Date()); if (active) setRenderEpoch(epoch); }
       } catch (error) {
-        if (alive) { setSnapshot(null); setScheduleError(String(error)); }
+        if (alive) { setSnapshot(null); setScheduleError(String(error)); if (active) setRenderEpoch(epoch); }
       } finally {
         if (alive) timer = setTimeout(refresh, 1000);
       }
     }
     refresh();
     return () => { alive = false; clearTimeout(timer); };
-  }, [scheduleKey, volumeReady]);
+  }, [scheduleKey, volumeReady, polling, active, epoch]);
+  // Initialize the audio library, saved volume and native timetable once,
+  // even though the window starts hidden. A failed timetable lookup still
+  // permits the interface to open and display its existing error message.
+  useEffect(() => {
+    if (!prepared && volumeReady && !libraryLoading && (snapshot || scheduleError)) {
+      setPrepared(true);
+    }
+  }, [prepared, volumeReady, libraryLoading, snapshot, scheduleError]);
+  useEffect(() => { if (prepared) showPrepared(); }, [prepared, showPrepared]);
   const events = snapshot?.events ?? [];
   const scheduleToday = DISPLAY_TIMES.map(p => {
     const e = events.find(e => e.localDate === snapshot?.date && e.name === p.name);
@@ -977,8 +950,11 @@ function MainApp({ setupEntrance = false }) {
     categoryRecordings(currentCategory).find((r) => r.id === settings.reciters[current.id]) ||
     categoryRecordings(currentCategory).find((r) => r.id === currentDefault);
   function navigate(id) {
-    setEnteringHome(false);
-    setPage(id);
+    if (id !== page) {
+      setFinishedEpoch(epoch);
+      setPageMotion(true);
+      setPage(id);
+    }
     setDrawer(false);
     document.querySelector(".main-content")?.scrollTo(0, 0);
   }
@@ -1050,8 +1026,11 @@ function MainApp({ setupEntrance = false }) {
       onChange={(v) => updateMap("modes", p.id, v)}
     />
   );
+  // Returning null destroys the entire visual subtree (including calendar,
+  // SVG artwork and CSS animations). Preferences and backend IPC stay alive.
+  if (!showVisuals) return null;
   return (
-    <div className={`athan-app${enteringHome && page === "home" ? " setup-home-entering" : ""}`}>
+    <div className={`athan-app${enteringHome ? " setup-home-entering" : ""}`}>
       <aside className="desktop-sidebar">
         <button className="desktop-brand" onClick={() => navigate("home")}>
           <img src={appIcon} alt="" />
@@ -1089,7 +1068,7 @@ function MainApp({ setupEntrance = false }) {
         </div>
       </aside>
       <main
-        className={`main-content ${page === "home" ? "home-content" : ""}`}
+        className={`main-content ${page === "home" ? "home-content" : ""}${page === "calendar" ? " calendar-content" : ""}${pageMotion && !enteringHome ? " athan-page-entering" : ""}`}
         key={page}
       >
         {page === "home" ? (
@@ -1321,7 +1300,7 @@ function MainApp({ setupEntrance = false }) {
                 <p>{activeNav.desc}</p>
               </div>
             </div>
-            {page === "calendar" && <CalendarPage key={`${dev.context?.revision ?? 0}`} today={(() => {
+            {page === "calendar" && <MonthlyCalendar key={`${dev.context?.revision ?? 0}`} memory={calendarMemory} memoryKey={dev.context?.revision ?? 0} settings={settings} scheduleKey={scheduleKey} volumeReady={volumeReady} alertQueue={alertQueue} formatTime={formatTime} simulated={!!dev.context} today={(() => {
               let parts;
               try { parts = new Intl.DateTimeFormat("en-CA", { timeZone: settings.timezone, year: "numeric", month: "numeric", day: "numeric" }).formatToParts(now); } catch { return now; }
               const part = (key) => Number(parts.find(p => p.type === key)?.value);
@@ -1731,6 +1710,7 @@ function MainApp({ setupEntrance = false }) {
   );
 }
 function SetupGate() {
+  const activity = useWindowActivity();
   const [ready,setReady] = useState(null);
   const [error,setError] = useState("");
   useEffect(()=>{
@@ -1738,10 +1718,13 @@ function SetupGate() {
     invoke("setup_completed").then(done=>{if(active){if(!done)localStorage.removeItem("athan-ui-settings-v1");setReady(done);}}).catch(e=>{if(active)setError(String(e));});
     return ()=>{active=false;};
   },[]);
-  if(error)return <div className="setup-loading"><p>Could not load setup state: {error}</p><button className="setup-secondary" onClick={()=>window.location.reload()}>Retry</button></div>;
-  if(ready===null)return <div className="setup-loading">Loading Athan…</div>;
+  useEffect(() => {
+    if (ready === false || error || activity.error) activity.showPrepared();
+  }, [ready, error, activity.error, activity.showPrepared]);
+  if(activity.error || error)return <div className="setup-loading athan-ui-failure"><p>Could not load setup state: {activity.error || error}</p><button className="setup-secondary" onClick={()=>window.location.reload()}>Retry</button></div>;
+  if(ready===null)return null;
   if(!ready)return <Onboarding defaults={DEFAULTS} methods={METHODS} icon={appIcon} onComplete={()=>setReady("fresh")}/>;
-  return <MainApp setupEntrance={ready === "fresh"}/>;
+  return <MainApp activity={activity} />;
 }
 export default function App() {
   if (devExtension?.isDevWindow()) {

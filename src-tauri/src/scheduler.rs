@@ -91,6 +91,18 @@ pub fn get_prayer_schedule(app: AppHandle) -> Result<ScheduleSnapshot, String> {
     schedule_snapshot(&app)
 }
 
+// Effects: read-only monthly calendar; uses the active Dev or normal location
+// and exactly the same calculation preferences as the current timetable.
+#[tauri::command]
+pub fn get_monthly_prayer_schedule(app: AppHandle, year: i32, month: u32) -> Result<Vec<crate::monthly::CalendarDay>, String> {
+    let prefs = preferences(&app).ok_or("Prayer settings not loaded yet")?;
+    let context = runtime::effective_context(&app, prefs.location);
+    let tz: Tz = context.location.timezone.parse().map_err(|_| "Invalid time zone")?;
+    let lat: f64 = context.location.latitude.trim().parse().map_err(|_| "Choose a valid latitude")?;
+    let lon: f64 = context.location.longitude.trim().parse().map_err(|_| "Choose a valid longitude")?;
+    crate::monthly::calculate(year, month, lat, lon, tz, &prefs.calculation)
+}
+
 // Effects: use the current preferences at natural Athan completion. A disabled
 // prayer, notification-only prayer, or either reminder never receives dua.
 fn dua_allowed(dua: bool, mode: Option<&str>, prayer: &str) -> bool {

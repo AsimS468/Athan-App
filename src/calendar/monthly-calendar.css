@@ -1,0 +1,37 @@
+/* Scoped to Calendar only. The home dashboard retains its original sizing. */
+.athan-app .calendar-content { display:flex; flex-direction:column; gap:0; overflow:hidden; }
+.athan-app .calendar-content > * { width:100%; }
+.athan-app .calendar-content > .back-link { flex:none; width:max-content; margin-bottom:3px; }
+.athan-app .calendar-content > .settings-heading { flex:none; margin-bottom:8px; }
+.athan-app .calendar-content > .settings-heading h1 { margin-bottom:0; }
+.athan-app .calendar-content > .settings-heading p:empty { display:none; }
+.athan-app .calendar-content > .saved-line { display:none; }
+.athan-app .monthly-calendar { flex:1; min-height:0; display:flex; flex-direction:column; gap:9px; padding:12px; margin-bottom:0; overflow:hidden; font-family:"Dubai",sans-serif; }
+.monthly-toolbar { display:flex; align-items:center; gap:5px; flex:none; }
+.monthly-toolbar button, .monthly-toolbar select, .monthly-views button, .monthly-status button { font-family:inherit; font-size:12px; color:inherit; border:0; border-radius:5px; background:rgba(255,255,255,.065); padding:5px 8px; }
+.monthly-toolbar select { min-width:0; color-scheme:dark; }
+.monthly-toolbar select:first-of-type { flex:1; }
+.monthly-toolbar .monthly-arrow { font-size:21px; line-height:1; width:26px; padding:5px 0; }
+.monthly-toolbar button:disabled { opacity:.35; cursor:default; }
+.monthly-toolbar button:not(:disabled):hover, .monthly-views button:hover { background:rgba(225,188,118,.17); color:var(--gold,#e1bc76); }
+.monthly-meta { flex:none; display:flex; align-items:flex-start; justify-content:space-between; gap:8px; }
+.monthly-meta > div:first-child { min-width:0; flex:1; }
+.monthly-meta strong { display:block; color:var(--gold,#e1bc76); font-size:12px; line-height:1.25; overflow-wrap:anywhere; }
+.monthly-meta small { display:block; color:var(--muted,#a9a89b); font-size:10px; line-height:1.25; margin-top:3px; overflow-wrap:anywhere; }
+.monthly-views { display:flex; flex:none; gap:3px; }
+.monthly-views button { font-size:10px; padding:5px 7px; white-space:nowrap; }
+.monthly-views button[aria-pressed="true"] { color:var(--gold,#e1bc76); background:rgba(225,188,118,.16); }
+.monthly-table-wrap { flex:1; min-height:0; min-width:0; overflow:auto; scrollbar-width:thin; scrollbar-color:#6b5b3d transparent; }
+.monthly-table { width:100%; border-collapse:separate; border-spacing:0; font-size:11px; line-height:1.3; font-variant-numeric:tabular-nums; text-align:right; white-space:nowrap; }
+.monthly-table th, .monthly-table td { padding:6px 4px; border-bottom:1px solid rgba(255,255,255,.045); }
+.monthly-table thead th { position:sticky; top:0; z-index:2; background:#2a2820; color:var(--gold,#e1bc76); font-size:10px; font-weight:600; }
+.monthly-table th:first-child { text-align:left; padding-left:6px; }
+.monthly-table tbody th { font-weight:500; color:var(--muted,#bcb7a6); }
+.monthly-table tbody tr:nth-child(even) { background:rgba(255,255,255,.025); }
+.monthly-table tbody tr.monthly-current-day { background:rgba(225,188,118,.17); color:#f6e4b7; }
+.monthly-table tbody tr.monthly-current-day th { color:var(--gold,#e1bc76); }
+.monthly-table td span { display:block; }
+.monthly-estimated,.monthly-warning { color:var(--gold,#e1bc76); }
+.monthly-footnote { flex:none; color:var(--muted,#a9a89b); font-size:10px; line-height:1.2; margin:0; }
+.monthly-status { flex:1; min-height:0; display:grid; align-content:center; justify-items:center; text-align:center; gap:6px; padding:12px; overflow:auto; color:var(--muted,#a9a89b); }
+.monthly-date-grid { overflow:auto; align-content:start; }

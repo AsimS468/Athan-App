@@ -1,7 +1,7 @@
 // MASTER DEV MODE SWITCH
 // 0 = Disabled
 // 1 = Enabled
-const DEV_MODE: u8 = 1;
+const DEV_MODE: u8 = 0;
 
 fn main() {
     println!("cargo:rustc-check-cfg=cfg(athan_dev)");
